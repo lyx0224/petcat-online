@@ -2,6 +2,8 @@
 
 今天不赶路，摸摸猫。
 
+**[在线试玩猫有空](https://lyx0224.github.io/petcat-online/)**
+
 在浏览器里选一只猫，从耳后慢慢摸到尾巴。指尖经过时，猫背会微微下陷，毛尖顺着手倒下。停一会儿，毛会慢慢蓬松起来，猫也可能回头看你。
 
 ![试玩动图，依次展示小煤球顺毛、小银握尾与回滑、橘子抬头](docs/preview.webp)
@@ -58,6 +60,8 @@ npm test
 进一步阅读 [实现说明](docs/implementation-plan.md) 和 [自动化测试](tests/)。素材制作记录包括[猫咪与房间](docs/asset-prompts.json)、[表情](docs/expression-asset-prompt.txt)及[手势与回头动作](docs/interaction-asset-prompts.json)。
 
 ## 静态部署
+
+本仓库通过 [GitHub Actions](.github/workflows/pages.yml) 发布到 [GitHub Pages](https://lyx0224.github.io/petcat-online/)。推送到 `main` 的改动涉及网页、测试、`package.json` 或发布流程时，会先执行语法检查和测试，通过后仅发布 `dist/`。也可以在 [Actions 页面](https://github.com/lyx0224/petcat-online/actions/workflows/pages.yml) 选择 `main` 手动运行。
 
 把 `dist/` 设为静态站点的发布目录，保留其中的相对路径和 `assets/` 目录。入口为 `index.html`，无需后端服务。服务器应以 JavaScript 的 MIME 类型提供 `.js` 文件，包括后台处理抬头画面的 `pose-worker.js`。
 
