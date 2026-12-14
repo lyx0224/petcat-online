@@ -131,15 +131,33 @@ export class CoatSurface {
   }
 }
 
-// Thumb through little finger. Coordinates are registered to the three
-// photographic keys (fan, comb, grasp) in the 496 x 552 hand cells.
-const fingertipKeys=[
-  [[58,224],[92,77],[196,41],[277,62],[363,137]],
-  [[46,227],[73,96],[112,79],[169,82],[254,131]],
-  [[135,222],[171,198],[233,195],[287,201],[335,222]]
-];
+// Wrist and fingertip landmarks are in the local coordinates of each atlas.
+// Both styles use the same 25 poses from spread fingers through a closed grip.
+const armStyles={
+  watch:{
+    width:1,length:1,height:552,cuffY:533,cuffWidth:173,
+    tips:[
+      [[58,224],[92,77],[196,41],[277,62],[363,137]],
+      [[46,227],[73,96],[112,79],[169,82],[254,131]],
+      [[135,222],[171,198],[233,195],[287,201],[335,222]]
+    ]
+  },
+  pearl:{
+    width:.82,length:.95,height:600,cuffY:584,cuffWidth:186,
+    tips:[
+      [[50,223],[75,68],[187,33],[274,55],[364,137]],
+      [[45,219],[70,95],[112,74],[171,76],[260,137]],
+      [[135,217],[173,192],[233,189],[285,194],[341,222]]
+    ]
+  }
+};
+export const armChoice=value=>value==='pearl'?'pearl':'watch';
 export class PettingHand{
-  constructor(){this.reset();}
+  constructor(style){this.setStyle(style);this.reset();}
+  setStyle(style){
+    this.style=armChoice(style);
+    this.profile=armStyles[this.style];
+  }
   reset(){
     this.x=0;this.y=0;this.alpha=0;this.curl=0;this.grasp=0;this.reach=0;this.vx=0;this.vy=0;
     this.stroke=.50;this.strokeTarget=.50;this.forearm=.50;this.elbow=.50;this.frame=6;this.turnX=null;this.heading=0;this.angle=-.32;
@@ -186,20 +204,22 @@ export class PettingHand{
     this.forearm=follow(this.forearm,this.stroke,dt,12);
     this.elbow=follow(this.elbow,this.forearm,dt,6.8);
     this.frame=Math.round(12*lerp(this.stroke,2,this.curl));
-    this.scale=body.w*.236/378;
-    this.width=496*this.scale;this.height=552*this.scale;
+    const scale=body.w*.236/378;
+    this.scaleX=scale*this.profile.width;this.scaleY=scale*this.profile.length;
+    this.width=496*this.scaleX;this.height=this.profile.height*this.scaleY;
     this.anchorY=lerp(lerp(157,176,this.stroke),224,this.curl);
   }
   point(u,v){
-    const dx=(u-220)*this.scale,dy=(v-this.anchorY)*this.scale;
+    const dx=(u-220)*this.scaleX,dy=(v-this.anchorY)*this.scaleY;
     const c=Math.cos(this.angle),s=Math.sin(this.angle);
     return {x:this.x+c*dx-s*dy,y:this.y+s*dx+c*dy};
   }
   pads(body){
+    const {tips:fingertipKeys,width,length}=this.profile;
     const phase=this.frame/12,key=Math.min(1,Math.floor(phase)),f=phase-key;
     const pad=(u,v,r,stretch,force)=>{
       const p=this.point(u,v);
-      return {x:(p.x-body.x)/body.w,y:(p.y-body.y)/body.h,radius:r,stretch,force};
+      return {x:(p.x-body.x)/body.w,y:(p.y-body.y)/body.h,radius:r*width,stretch:stretch*length/width,force};
     };
     const tips=fingertipKeys[key].map(([x,y],i)=>{
       const next=fingertipKeys[key+1][i];
@@ -208,7 +228,7 @@ export class PettingHand{
     return [...tips,pad(229,296,.102,1.03,.84)];
   }
   armRow(t,sceneHeight){
-    const cuff=this.point(264,533);
+    const cuff=this.point(264,this.profile.cuffY);
     const span=Math.max(this.width*.97,sceneHeight-cuff.y+this.width*.24);
     // Slopes in screen space from cuff to elbow. The bend at mid-forearm and
     // the slower elbow response remain visible even at the reversal point.
@@ -218,7 +238,7 @@ export class PettingHand{
     const x=cuff.x+span*(upper*t+(lower-upper)*t*t*.5+belly*t*t*(1-t));
     const slope=upper+(lower-upper)*t+belly*(2*t-3*t*t);
     const angle=lerp(this.angle,-Math.atan(slope),clamp(t*4));
-    const width=this.scale*173*(1+.54*Math.sin(t*1.6))*(1+.035*Math.sin(t*18)*Math.sin(t*Math.PI));
+    const width=this.scaleX*this.profile.cuffWidth*(1+.54*Math.sin(t*1.6))*(1+.035*Math.sin(t*18)*Math.sin(t*Math.PI));
     return {x,y:cuff.y+span*t,width,angle};
   }
 }

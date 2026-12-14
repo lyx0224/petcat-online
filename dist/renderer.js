@@ -1,6 +1,6 @@
 import {appearance,prepareHead} from './coat.js';
 import {clamp,lerp,follow,Tail} from './model.js';
-import {CoatSurface,PettingHand,Glance} from './contact.js';
+import {CoatSurface,PettingHand,Glance,armChoice} from './contact.js';
 import {TailRibbon,tailSocket} from './tail-renderer.js';
 import {GuardHairs,HairGPU} from './guard-hairs.js';
 const surface=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c;};
@@ -196,21 +196,47 @@ export class CatRoom {
   constructor(canvas){
     this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});
     this.elastic=new ElasticSurface();this.tail=new Tail();this.hand=new PettingHand();
+    this.arms=new Map();
     if(this.elastic.gl){try{this.hairGPU=new HairGPU();}catch{this.hairGPU=null;}}
     this.field=new CoatSurface(this.elastic.cols,this.elastic.rows);this.glance=new Glance();
     this.cache=new Map();this.poseCache=new Map();
     this.state={load:0,field:this.field};this.night=0;this.particles=[];this.ready=false;
   }
-  async load(){
-    const [cats,hands,sleeve,room,short,long,tail,...glances]=await Promise.all([
-      image('./assets/cats.png'),image('./assets/stroke-hand.webp'),image('./assets/knit-sleeve.webp'),image('./assets/room.png'),
+  async load(style){
+    const preferred=armChoice(style);
+    const [cats,arm,room,short,long,tail,...glances]=await Promise.all([
+      image('./assets/cats.png'),this.setArm(preferred).catch(()=>this.setArm(preferred==='pearl'?'watch':'pearl')),image('./assets/room.png'),
       ...['fur-0','fur-1','fur-tail','glance-0','glance-1','glance-2'].map(name=>image('./assets/'+name+'.webp'))
     ]);
     const cw=cats.width/3,ch=cats.height/2;
     this.bodies=[short,long,cut(cats,2*cw,0,cw,ch)];
     this.tailSprite=tail;this.bareTail=cut(cats,2*cw,ch,cw,ch);
-    this.handAtlas=hands;this.sleeve=sleeve;this.glances=glances;
+    this.glances=glances;
     this.room=room;this.ready=true;
+    return arm;
+  }
+  async setArm(value){
+    const style=armChoice(value);
+    this.requestedArm=style;
+    if(!this.arms.has(style)){
+      const atlas=image('./assets/'+style+'-hand.webp');
+      const sleeve=image(style==='pearl'?'./assets/ivory-sleeve.webp':'./assets/knit-sleeve.webp');
+      this.arms.set(style,Promise.all([atlas,sleeve]).catch(error=>{
+        this.arms.delete(style);
+        throw error;
+      }));
+    }
+    let atlas,sleeve;
+    try{
+      [atlas,sleeve]=await this.arms.get(style);
+    }catch(error){
+      if(this.requestedArm===style)this.requestedArm=this.hand.style;
+      throw error;
+    }
+    // A slower request must never overwrite a more recent choice.
+    if(this.requestedArm!==style)return;
+    this.handAtlas=atlas;this.sleeve=sleeve;this.hand.setStyle(style);
+    return style;
   }
   prepareGlance(){
     if(this.preparing)return this.preparing;
@@ -317,7 +343,7 @@ export class CatRoom {
     return null;
   }
   addHeart(x,y){this.particles.push({x,y,age:0,vx:(Math.random()-.5)*16,spin:(Math.random()-.5)*.4});}
-  draw(dt,time,input,{night=false,reaction=null,reactionId=null,reduced=false}={}){
+  draw(dt,time,input,{night=false,reaction=null,reactionId=null,reduced=false,preview=null}={}){
     if(!this.ready||!this.sprites)return;
     const {ctx:g,w,h,body:b,hand}=this;
     if(input?.zone==='tail'){
@@ -330,7 +356,8 @@ export class CatRoom {
         input={...input,x:this.root.x+x*scale,y:this.root.y+y*scale};
       }
     }
-    hand.update(dt,input,b);
+    // The fitting preview only poses the arm. It never strokes the cat or moves the tail.
+    hand.update(dt,input||preview,b);
     const contact=input&&input.zone!=='tail';
     this.state.load=follow(this.state.load,contact?(input.pressed?1:.82):0,dt,contact?29:12);
     this.field.step(dt,contact?hand.pads(b):null,this.state.load,{x:hand.vx,y:hand.vy},b.h/b.w,this.hair,reduced);
@@ -383,7 +410,7 @@ export class CatRoom {
     g.translate(h.x,h.y);g.rotate(h.angle);
     g.shadowColor='rgba(30,19,12,.28)';g.shadowBlur=h.width*.021*this.dpr;
     g.shadowOffsetX=h.width*.008*this.dpr;g.shadowOffsetY=h.width*.013*this.dpr;
-    g.drawImage(atlas,sx,sy,sw,sh,-220*h.scale,-h.anchorY*h.scale,h.width,h.height);
+    g.drawImage(atlas,sx,sy,sw,sh,-220*h.scaleX,-h.anchorY*h.scaleY,h.width,h.height);
     g.restore();
   }
   drawHearts(g,dt,reduced){

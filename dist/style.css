@@ -8,3 +8,33 @@
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition-duration:.01ms!important;animation:none!important}}
 .coat-choice{font-size:13px}.current-cat div>span{font-size:13px}.shelf-label{font-size:14px}.theme-button,.call-button{font-size:14px}.settings-panel>label{font-size:14px}.settings-panel output{font-size:13px}.toggle-label{font-size:13px!important}.scene-caption{font-size:13px}.footer{font-size:12px}.keyboard-hint,.about-button{font-size:12px}dialog p{font-size:15px}.top-note{font-size:14px}.range-labels{font-size:12px}.guide-note{font-size:13px!important}
 @media(max-width:560px){.theme-button{font-size:12px}.call-button{font-size:13px}.coat-choice{font-size:12px}.shelf-label{font-size:13px}.current-cat div>span{font-size:11px}.current-cat{gap:8px}.scene-caption{font-size:11px}.footer,.about-button{font-size:11px}.coat-choice{min-width:42px}.settings-panel>label{font-size:14px}.bubble{font-size:13px}}
+
+/* Style selector stays within thumb reach just below the scene. */
+.interaction-bar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px}
+.actions{justify-self:end}
+.arm-picker,.arm-options,.arm-options button{display:flex;align-items:center}
+.arm-picker{gap:12px}
+.arm-label{font-size:13px;letter-spacing:1px;color:var(--muted)}
+.arm-options{padding:3px;border-radius:26px;background:var(--soft);gap:2px}
+.arm-options button{gap:8px;font-size:13px;border-radius:24px;min-height:38px;white-space:nowrap;padding:5px 15px 5px 8px;color:var(--ink);transition:background .2s,box-shadow .2s}
+.arm-options img{border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px #32231218}
+.arm-options button:hover{background:color-mix(in srgb,var(--card) 45%,transparent)}
+.arm-options button[aria-pressed=true]{background:var(--card);font-weight:600;box-shadow:0 1px 5px #31371921,inset 0 0 0 1px var(--line)}
+.arm-options button[aria-pressed=true] img{outline:1px solid var(--olive);outline-offset:1px}
+.arm-picker[aria-busy=true] button{cursor:progress}
+@media(max-width:820px){
+  .interaction-bar{grid-template-columns:1fr auto;row-gap:14px}
+  .arm-picker{grid-column:1/-1;grid-row:2;justify-content:center}
+  .arm-label{font-size:12px}
+  .arm-options button{padding:5px 20px 5px 12px}
+  .current-cat div>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .current-cat div{min-width:0}
+  .cat-mini{flex-shrink:0}
+}
+@media(max-width:560px){
+  .scene{height:calc(100svh - 365px);min-height:340px}
+  .interaction-bar{row-gap:11px}
+  .arm-picker{justify-content:space-between}
+  .arm-options button{min-height:36px;padding:5px 18px 5px 10px}
+  .arm-options img{width:24px;height:24px}
+}

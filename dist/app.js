@@ -1,15 +1,18 @@
 import {COATS,Companion,clamp} from './model.js';
 import {CatRoom} from './renderer.js';
 import {CatAudio} from './audio.js';
+import {armChoice} from './contact.js';
 const $=id=>document.getElementById(id);
 const storageKey='cat-at-leisure-v1';
 let saved={};try{saved=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
 const validCoat=COATS.some(c=>c.id===saved.coat)?saved.coat:'orange';
-const prefs={coat:validCoat,night:!!saved.night,sound:!!saved.sound,reactions:saved.reactions!==false,proportions:typeof saved.proportions==='object'&&saved.proportions?saved.proportions:{}};
+const prefs={coat:validCoat,arm:armChoice(saved.arm),night:!!saved.night,sound:!!saved.sound,reactions:saved.reactions!==false,proportions:typeof saved.proportions==='object'&&saved.proportions?saved.proportions:{}};
 const total=Number.isSafeInteger(saved.total)&&saved.total>=0?saved.total:0;
 const model=new Companion(total),audio=new CatAudio();
 model.enabled=prefs.reactions;
 const scene=$('scene'),canvas=$('world');
+const armPicker=$('arm-picker'),armButtons=armPicker.querySelectorAll('button');
+let armPreviewUntil=0,armRequest=0;
 let room,ready=false,input=null,previous=null,pressed=false,activeId=null,keyboard=null,last=0,time=0,saving=0,reactionSeen=null,bubbleTimer,liveTimer,headTime=0;
 let coat=COATS.find(c=>c.id===prefs.coat);
 let reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -22,10 +25,36 @@ function proportions(){
   return{size:clamp(Number(p.size)||0,0,10),width:clamp(Number(p.width)||0,0,10)};
 }
 function announce(text){clearTimeout(liveTimer);liveTimer=setTimeout(()=>$('announcement').textContent=text,100);}
-function toast(text,duration=2600){
+function toast(text,duration=2600,source='scene'){
+  $('bubble').dataset.source=source;
   $('bubble').textContent=text;$('bubble').classList.add('show');clearTimeout(bubbleTimer);
   bubbleTimer=setTimeout(()=>$('bubble').classList.remove('show'),duration);announce(text);
 }
+function showArmChoice(busy=false){
+  armPicker.setAttribute('aria-busy',String(busy));
+  for(const button of armButtons){
+    button.disabled=!ready;
+    button.setAttribute('aria-pressed',String(button.dataset.arm===prefs.arm));
+  }
+}
+async function chooseArm(value){
+  if(!ready)return;
+  const request=++armRequest;
+  showArmChoice(true);
+  try{
+    const style=await room.setArm(value);
+    if(request!==armRequest||!style)return;
+    if($('bubble').dataset.source==='arm')$('bubble').classList.remove('show');
+    prefs.arm=style;persist();
+    if(!input&&!keyboard)armPreviewUntil=time+2.4;
+    announce(style==='watch'?'已选择男生手臂，佩戴 Apple Watch。':'已选择女生手臂，佩戴珍珠手链。');
+  }catch{
+    if(request===armRequest)toast('这款手臂加载失败了，点一下再试。',2600,'arm');
+  }finally{
+    if(request===armRequest)showArmChoice();
+  }
+}
+for(const button of armButtons)button.addEventListener('click',()=>chooseArm(button.dataset.arm));
 function layout(){
   if(!room||!room.sprites)return;
   const rect=scene.getBoundingClientRect(),p=proportions();
@@ -50,7 +79,8 @@ function select(id,initial=false){
   $('cat-name').textContent=coat.name;$('cat-description').textContent=coat.kind+' · '+coat.note;
   $('cat-name-scene').textContent=coat.name;$('current-dot').style.background=coat.swatch;
   $('coat-position').textContent=String(COATS.indexOf(coat)+1).padStart(2,'0')+' / 14';
-  scene.setAttribute('aria-label',coat.kind+'小屋，用鼠标或手指抚摸猫咪。空格摸背，T摸尾巴，M喵呜。');
+  scene.setAttribute('aria-label',coat.kind+'小屋，用鼠标或手指抚摸猫咪。空格摸背，T摸尾巴，H换手臂，M喵呜。');
+  armPreviewUntil=0;
   updateRanges();input=previous=null;model.reaction=null;reactionSeen=null;headTime=0;
   if(room?.ready)layout();
   if(!initial){persist();toast('今天，陪'+coat.name+'一会儿。');}
@@ -141,6 +171,10 @@ scene.addEventListener('keyup',e=>{if(['Space','KeyT'].includes(e.code)){e.preve
 document.addEventListener('keydown',e=>{
   if(e.code==='Escape'&&scene.classList.contains('expanded')){scene.classList.remove('expanded');setFullscreenLabel();layout();}
   const blocked=e.target.closest('input,textarea,button,dialog');
+  if(e.code==='KeyH'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&
+     !e.target.closest('input,textarea,dialog')&&!$('guide').open){
+    e.preventDefault();chooseArm(room?.requestedArm==='pearl'?'watch':'pearl');
+  }
   if(e.code==='KeyM'&&!blocked&&e.target!==scene){e.preventDefault();greet();}
 });
 window.addEventListener('blur',leave);
@@ -195,17 +229,21 @@ function frame(ms){
     if(model.reaction==='meow')audio.meow();
     pendingMeow=null;
   }
-  room.draw(dt,time,input,{night:prefs.night,reaction:model.reaction,reactionId:model.lastReaction,reduced});
+  if(input)armPreviewUntil=0;
+  const b=room.body;
+  const preview=time<armPreviewUntil?{zone:'preview',x:b.x+b.w*.58,y:b.y+b.h*.36}:null;
+  room.draw(dt,time,input,{night:prefs.night,reaction:model.reaction,reactionId:model.lastReaction,reduced,preview});
   audio.update(input?room.state.load:0);
   uiTimer+=dt;if(uiTimer>.35){uiTimer=0;$('bond-fill').style.width=(3+model.affection*97)+'%';$('mood').textContent=model.reaction==='meow'?'喵呜，我听见啦':model.affection>.7?'已经把你当自己人了':model.affection>.3?'舒服得想一直赖着你':input?'呼噜噜，好喜欢这样':'刚好，你也有空';}
 }
 async function init(){
-  ready=false;leave();
+  ready=false;leave();showArmChoice(true);
   $('loading').classList.remove('done');$('error').hidden=true;
   try{
-    room=new CatRoom(canvas);await room.load();select(prefs.coat,true);layout();
+    room=new CatRoom(canvas);const style=await room.load(prefs.arm);select(prefs.coat,true);layout();
+    if(style!==prefs.arm){prefs.arm=style;toast('所选手臂暂时无法加载，已换用另一款。',2600,'arm');}
     room.draw(1/60,time,null,{night:prefs.night,reduced});
-    ready=true;$('loading').classList.add('done');$('scene-caption').innerHTML='<span></span>把手放上来，慢慢顺着背摸。';
+    ready=true;showArmChoice();$('loading').classList.add('done');$('scene-caption').innerHTML='<span></span>把手放上来，慢慢顺着背摸。';
   }catch(err){console.error(err);$('loading').classList.add('done');$('error').hidden=false;}
 }
 $('retry').addEventListener('click',init);

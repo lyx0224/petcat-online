@@ -44,6 +44,17 @@
       </div>
       <div class="interaction-bar">
         <div class="current-cat"><span class="cat-mini" id="current-dot"></span><div><strong id="cat-name">橘子</strong><span id="cat-description">橘猫 · 一摸就融化</span></div></div>
+        <div class="arm-picker" id="arm-picker" role="group" aria-label="手臂样式" aria-busy="true">
+          <span class="arm-label">手臂</span>
+          <div class="arm-options">
+            <button type="button" data-arm="watch" aria-pressed="true" aria-label="男生，绿毛衣和 Apple Watch" title="男生 · Apple Watch" disabled>
+              <img src="./assets/watch-detail.webp" width="26" height="26" alt="">男生
+            </button>
+            <button type="button" data-arm="pearl" aria-pressed="false" aria-label="女生，绣花毛衣和珍珠手链" title="女生 · 珍珠手链" disabled>
+              <img src="./assets/pearl-detail.webp" width="26" height="26" alt="">女生
+            </button>
+          </div>
+        </div>
         <div class="actions"><button id="call" class="call-button"><svg><use href="#i-cat"/></svg>喵呜<span class="keycap">M</span></button><span class="action-divider"></span><button id="sound" class="icon-button" aria-label="开启声音" aria-pressed="false" title="呼噜声"><svg><use href="#i-muted"/></svg></button><button id="settings" class="icon-button" aria-label="调节猫咪体型" aria-expanded="false" aria-controls="settings-panel" title="体型与偏好"><svg><use href="#i-settings"/></svg></button></div>
         <div class="settings-panel" id="settings-panel" popover="auto">
           <div class="panel-heading"><strong>刚刚好的毛茸茸</strong><button class="icon-button" id="close-settings" aria-label="关闭设置"><svg><use href="#i-close"/></svg></button></div>
@@ -57,9 +68,9 @@
       </div>
       <section class="cat-shelf" aria-label="选择猫咪"><div class="shelf-label"><span>今天，想摸哪一只？</span><span id="coat-position">02 / 14</span></div><div class="cat-choices" id="cat-choices" role="group" aria-label="猫咪花色"></div></section>
     </section>
-    <footer class="footer"><span><svg><use href="#i-paw"/></svg> 已收集 <strong id="stroke-count">0</strong> 次小小的幸福</span><span class="keyboard-hint"><kbd>空格</kbd> 摸背 <kbd>T</kbd> 摸尾巴 <kbd>M</kbd> 喵呜</span><button class="about-button" id="help"><svg><use href="#i-info"/></svg><span>摸猫指南</span></button></footer>
+    <footer class="footer"><span><svg><use href="#i-paw"/></svg> 已收集 <strong id="stroke-count">0</strong> 次小小的幸福</span><span class="keyboard-hint"><kbd>空格</kbd> 摸背 <kbd>T</kbd> 摸尾巴 <kbd>H</kbd> 换手臂 <kbd>M</kbd> 喵呜</span><button class="about-button" id="help"><svg><use href="#i-info"/></svg><span>摸猫指南</span></button></footer>
     <p class="sr-only" id="announcement" role="status" aria-live="polite"></p>
-    <dialog id="guide"><button class="icon-button close-guide" aria-label="关闭指南"><svg><use href="#i-close"/></svg></button><span class="eyebrow">A MOMENT TOGETHER</span><h2>不需要做什么，<br>陪它一会儿就好。</h2><p>用鼠标或手指，沿着猫咪的头、背慢慢滑动。轻轻按住，感受软乎乎的回弹。沿尾巴向外滑，它会伸展开，再慢慢卷回来。</p><p>摸得舒服了，它可能回头看看你，或喵呜一声。你也可以按「喵呜」主动打个招呼。呼噜声需要点击扬声器开启。</p><p class="guide-note">花色、体型、主题和摸猫次数只保存在这台设备上。无需登录，也不会使用麦克风。</p></dialog>
+    <dialog id="guide"><button class="icon-button close-guide" aria-label="关闭指南"><svg><use href="#i-close"/></svg></button><span class="eyebrow">A MOMENT TOGETHER</span><h2>不需要做什么，<br>陪它一会儿就好。</h2><p>用鼠标或手指，沿着猫咪的头、背慢慢滑动。轻轻按住，感受软乎乎的回弹。沿尾巴向外滑，它会伸展开，再慢慢卷回来。</p><p>摸得舒服了，它可能回头看看你，或喵呜一声。你也可以按「喵呜」主动打个招呼。呼噜声需要点击扬声器开启。</p><p>在画面下方选择「男生」或「女生」预览手臂，按 H 也能随时切换。</p><p class="guide-note">手臂、花色、体型、主题和摸猫次数只保存在这台设备上。无需登录，也不会使用麦克风。</p></dialog>
   </main>
   <script type="module" src="./app.js"></script>
 </body>
