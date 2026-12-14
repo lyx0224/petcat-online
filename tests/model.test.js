@@ -1,9 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Companion,Tail,spring,COATS} from '../dist/model.js';
-test('fourteen distinct coats cover short, long and hairless cats',()=>{
-  assert.equal(COATS.length,14);assert.equal(new Set(COATS.map(c=>c.id)).size,14);
+import {Companion,Tail,spring,COATS,resolveCoat} from '../dist/model.js';
+test('eleven distinct coats cover short, long and hairless cats',()=>{
+  assert.equal(COATS.length,11);assert.equal(new Set(COATS.map(c=>c.id)).size,11);
   assert.deepEqual([...new Set(COATS.map(c=>c.shape))].sort(),[0,1,2]);
+});
+test('retired selections fall back to orange and available coats keep their identity',()=>{
+  for(const id of ['calico','tuxedo','tortie',undefined]){
+    assert.equal(resolveCoat(id).id,'orange');
+  }
+  for(const coat of COATS)assert.equal(resolveCoat(coat.id),coat);
 });
 test('formerly striped coats use a solid material and a matching swatch',()=>{
   for(const id of ['orange','silver','tabby','siberian','norwegian']){

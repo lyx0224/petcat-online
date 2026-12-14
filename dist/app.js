@@ -1,12 +1,12 @@
-import {COATS,Companion,clamp} from './model.js';
+import {COATS,Companion,clamp,resolveCoat} from './model.js';
 import {CatRoom} from './renderer.js';
 import {CatAudio} from './audio.js';
 import {armChoice} from './contact.js';
 const $=id=>document.getElementById(id);
 const storageKey='cat-at-leisure-v1';
 let saved={};try{saved=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
-const validCoat=COATS.some(c=>c.id===saved.coat)?saved.coat:'orange';
-const prefs={coat:validCoat,arm:armChoice(saved.arm),night:!!saved.night,sound:!!saved.sound,reactions:saved.reactions!==false,proportions:typeof saved.proportions==='object'&&saved.proportions?saved.proportions:{}};
+let coat=resolveCoat(saved.coat);
+const prefs={coat:coat.id,arm:armChoice(saved.arm),night:!!saved.night,sound:!!saved.sound,reactions:saved.reactions!==false,proportions:typeof saved.proportions==='object'&&saved.proportions?saved.proportions:{}};
 const total=Number.isSafeInteger(saved.total)&&saved.total>=0?saved.total:0;
 const model=new Companion(total),audio=new CatAudio();
 model.enabled=prefs.reactions;
@@ -14,7 +14,6 @@ const scene=$('scene'),canvas=$('world');
 const armPicker=$('arm-picker'),armButtons=armPicker.querySelectorAll('button');
 let armPreviewUntil=0,armRequest=0;
 let room,ready=false,input=null,previous=null,pressed=false,activeId=null,keyboard=null,last=0,time=0,saving=0,reactionSeen=null,bubbleTimer,liveTimer,headTime=0;
-let coat=COATS.find(c=>c.id===prefs.coat);
 let reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',e=>reduced=e.matches);
 function persist(){
@@ -73,12 +72,12 @@ function updateRanges(){
   $('width-value').textContent=p.width<3?'苗条':p.width>7?'圆滚滚':'软乎乎';
 }
 function select(id,initial=false){
-  coat=COATS.find(c=>c.id===id)||COATS[1];prefs.coat=coat.id;
+  coat=resolveCoat(id);prefs.coat=coat.id;
   if(room?.ready)room.select(coat);
   for(const button of $('cat-choices').children)button.setAttribute('aria-pressed',String(button.dataset.coat===coat.id));
   $('cat-name').textContent=coat.name;$('cat-description').textContent=coat.kind+' · '+coat.note;
   $('cat-name-scene').textContent=coat.name;$('current-dot').style.background=coat.swatch;
-  $('coat-position').textContent=String(COATS.indexOf(coat)+1).padStart(2,'0')+' / 14';
+  $('coat-position').textContent=String(COATS.indexOf(coat)+1).padStart(2,'0')+' / '+COATS.length;
   scene.setAttribute('aria-label',coat.kind+'小屋，用鼠标或手指抚摸猫咪。空格摸背，T摸尾巴，H换手臂，M喵呜。');
   armPreviewUntil=0;
   updateRanges();input=previous=null;model.reaction=null;reactionSeen=null;headTime=0;

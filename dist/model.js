@@ -9,11 +9,8 @@ export function spring(value,velocity,target,dt,stiffness=110,damping=16){
 export const COATS=[
   {id:'black',name:'小煤球',kind:'黑猫',note:'看起来酷，其实很黏人',base:'#29292b',dark:'#17171a',pattern:0,shape:0,swatch:'linear-gradient(120deg,#1c1c20,#474649)'},
   {id:'orange',name:'橘子',kind:'橘猫',note:'一摸就融化',base:'#d79349',dark:'#985520',pattern:0,shape:0,swatch:'linear-gradient(120deg,#e8b875,#bd8145)'},
-  {id:'calico',name:'三花',kind:'三花猫',note:'今天也很有主见',base:'#ede2ca',dark:'#2b2e27',pattern:2,shape:0,swatch:'conic-gradient(from 30deg,#f0e4ce,#efdfbe 30%,#b67838 32%,#b67838 52%,#363832 55%,#363832 80%,#f0e4ce 83%)'},
   {id:'white',name:'雪球',kind:'白猫',note:'像一小团晒过的云',base:'#eeeae1',dark:'#e0dccf',pattern:0,shape:0,swatch:'linear-gradient(140deg,#fffef7,#d6d5ca)'},
   {id:'silver',name:'小银',kind:'银灰猫',note:'晒太阳时会泛银光',base:'#b2b7b0',dark:'#555e55',pattern:0,shape:0,swatch:'linear-gradient(130deg,#cbd0c9,#979e99)'},
-  {id:'tuxedo',name:'小礼服',kind:'奶牛猫',note:'穿得正式，躺得随意',base:'#303934',dark:'#f0ecdf',pattern:3,shape:0,swatch:'conic-gradient(#303934 0deg 200deg,#f2ecdc 210deg 285deg,#303934 300deg)'},
-  {id:'tortie',name:'玳玳',kind:'玳瑁猫',note:'独一份的小花纹',base:'#3d3b30',dark:'#bb7a3e',pattern:4,shape:0,swatch:'radial-gradient(ellipse at 30% 30%,#b98643 0 15%,transparent 21%),radial-gradient(ellipse at 70% 70%,#b88a51 0 22%,#3f3d31 32%)'},
   {id:'gray',name:'灰灰',kind:'纯灰猫',note:'专业的午睡选手',base:'#89958f',dark:'#717b76',pattern:0,shape:0,swatch:'linear-gradient(130deg,#a6b0a8,#79867d)'},
   {id:'tabby',name:'小麦',kind:'麦色短毛猫',note:'看似野生，实则爱撒娇',base:'#a4895d',dark:'#52432f',pattern:0,shape:0,swatch:'linear-gradient(125deg,#c6ab7a,#99805b)'},
   {id:'siamese',name:'可可',kind:'暹罗猫',note:'一杯会呼噜的拿铁',base:'#d8c8a6',dark:'#4f4239',pattern:5,shape:0,swatch:'radial-gradient(ellipse at 60% 55%,#e4d4ae,#8b7253 60%,#493f37)'},
@@ -22,6 +19,9 @@ export const COATS=[
   {id:'norwegian',name:'北北',kind:'挪威森林猫',note:'自带一条柔软围巾',base:'#c4c9be',dark:'#687267',pattern:0,shape:1,swatch:'linear-gradient(130deg,#dedfd0,#a6b1a2)'},
   {id:'sphynx',name:'桃桃',kind:'斯芬克斯猫',note:'暖乎乎的小桃子',base:'#d5b7a6',dark:'#b99a8d',pattern:0,shape:2,swatch:'repeating-linear-gradient(100deg,#d3b5a0 0 6px,#bf9e89 8px,#dfc3ad 12px)'}
 ];
+const defaultCoat=COATS.find(coat=>coat.id==='orange');
+export const resolveCoat=id=>COATS.find(coat=>coat.id===id)??defaultCoat;
+
 export class Companion {
   constructor(total=0){this.total=total;this.affection=0;this.travel=0;this.lastReaction=-20;this.reaction=null;this.until=0;this.combo=0;this.quiet=0;this.enabled=true;}
   stroke(distance,dt,time,zone='back'){
