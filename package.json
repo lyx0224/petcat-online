@@ -1,0 +1,11 @@
+{
+  "name": "cat-at-leisure",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "python3 -m http.server 4317 --bind 127.0.0.1 --directory dist",
+    "check": "node --check dist/app.js && node --check dist/renderer.js && node --check dist/audio.js && node --check dist/model.js && node --check dist/contact.js && node --check dist/tail-renderer.js && node --check dist/guard-hairs.js && node --check dist/coat.js && node --check dist/pose-worker.js",
+    "test": "node --test tests/*.test.js"
+  }
+}

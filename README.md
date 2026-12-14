@@ -1,0 +1,64 @@
+# 猫有空 · Cat at Leisure
+
+今天不赶路，摸摸猫。
+
+在浏览器里选一只猫，从耳后慢慢摸到尾巴。指尖经过时，猫背会微微下陷，毛尖顺着手倒下。停一会儿，毛会慢慢蓬松起来，猫也可能回头看你。
+
+![试玩动图，依次展示小煤球顺毛、小银握尾与回滑、橘子抬头](docs/preview.webp)
+
+[快速开始](#快速开始) · [怎么玩](#怎么玩) · [开发与测试](#开发与测试) · [录屏动作分析](docs/录屏动作分析.md)
+
+## 快速开始
+
+只需 Git 和 Python 3.7 或更高版本。仓库已包含网页和全部运行素材，无需安装依赖或构建。
+
+```sh
+git clone https://github.com/lyx0224/petcat-online.git
+cd petcat-online
+python3 -m http.server 4317 --bind 127.0.0.1 --directory dist
+```
+
+打开 [http://127.0.0.1:4317](http://127.0.0.1:4317/)。在终端按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。
+
+如果已经安装 npm，也可以在仓库根目录执行 `npm run dev`，它会启动同一个 Python 服务。请通过 HTTP 访问，直接双击 `index.html` 可能导致浏览器拦截脚本和素材。
+
+## 怎么玩
+
+| 想试试 | 鼠标或触屏 | 键盘 |
+| --- | --- | --- |
+| 顺毛和逆毛 | 从猫头沿背部滑向尾根，再慢慢滑回来，观察手指和手腕的变化 | 按住 <kbd>空格</kbd> |
+| 摸尾巴 | 从尾根往外拖，再向身体回滑。尾尖会从指间露出来，松手后逐渐回卷 | 按住 <kbd>T</kbd> |
+| 和猫打招呼 | 点击「喵呜」，猫会抬头回应 | 按 <kbd>M</kbd> |
+
+用键盘时，先点击画面或按 <kbd>Tab</kbd> 将焦点移到猫咪小屋。想听到呼噜和喵叫，点击扬声器开启声音。
+
+- **挑一只猫**　14 种外观共用短毛、长毛和无毛三种基础体型。每只猫的大小和圆润程度可以单独调整。
+- **换个氛围**　可切换日光、月光和全屏。在设置里可以关闭自动回头和喵呜，手动打招呼仍然有效。
+- **保留偏好**　花色、体型、主题、声音偏好和抚摸次数保存在当前浏览器的 `localStorage` 中。无需账号或麦克风，清除站点数据会重置这些记录。
+
+## 开发与测试
+
+项目使用原生 HTML、CSS 和 JavaScript 模块。**`dist/` 直接存放可编辑的源码与素材**，修改后刷新页面即可。运行语法检查和自动测试建议使用 Node.js 22 或更高版本及 npm。
+
+```sh
+npm run check
+npm test
+```
+
+测试覆盖顺逆毛换向、压痕恢复、握尾回滑、尾根接缝、抬头贴图更新和 WebGL 降级。手感和画质可按[录屏动作分析](docs/录屏动作分析.md)里的时间点对照检查。
+
+| 要调整的部分 | 从这里开始 |
+| --- | --- |
+| 猫咪花色、互动反馈、尾巴运动 | [model.js](dist/model.js) |
+| 指腹压力、手腕和前臂动作、毛发回弹 | [contact.js](dist/contact.js) |
+| 毛丝方向、光泽和尾巴接缝 | [guard-hairs.js](dist/guard-hairs.js) · [tail-renderer.js](dist/tail-renderer.js) |
+| 场景合成、毛色与抬头动画 | [renderer.js](dist/renderer.js) · [coat.js](dist/coat.js) · [pose-worker.js](dist/pose-worker.js) |
+| 页面、输入、偏好和声音 | [index.html](dist/index.html) · [style.css](dist/style.css) · [app.js](dist/app.js) · [audio.js](dist/audio.js) |
+
+进一步阅读 [实现说明](docs/implementation-plan.md) 和 [自动化测试](tests/)。素材制作记录包括[猫咪与房间](docs/asset-prompts.json)、[表情](docs/expression-asset-prompt.txt)及[手势与回头动作](docs/interaction-asset-prompts.json)。
+
+## 静态部署
+
+把 `dist/` 设为静态站点的发布目录，保留其中的相对路径和 `assets/` 目录。入口为 `index.html`，无需后端服务。服务器应以 JavaScript 的 MIME 类型提供 `.js` 文件，包括后台处理抬头画面的 `pose-worker.js`。
+
+建议使用支持 WebGL 2 的现代浏览器。若 WebGL 不可用，页面会切换到 Canvas 2D，毛发细节和流畅度可能有所变化。界面字体从 Google Fonts 加载，网络不可用时会使用系统字体。

@@ -1,0 +1,6 @@
+Create ONE transparent PNG sprite atlas for a photorealistic cat game, 2 equal columns and 2 equal rows, landscape or square around 1536x1536. Four separate isolated CAT HEADS, no body, no paws, no text, no grid, no background, true transparency. All heads centered in their own cells with at least 12% padding, absolutely no overlap. Fixed view looking directly down from above, cats lift their heads to look up at the viewer, both eyes visible and nose pointing toward image bottom. Soft natural light from upper left. Same scale across heads, fuzzy short neck edge.
+TOP LEFT: neutral gray longhaired fluffy Siberian cat head, lovely green eyes and closed mouth, thick fur cheeks and ear tufts.
+TOP RIGHT: the exact same gray fluffy longhaired cat head, same position and angle, but mouth slightly open in friendly meow, small pink tongue.
+BOTTOM LEFT: pale warm gray Sphynx hairless cat head, big ears, fine realistic skin wrinkles, green eyes, looking up calmly with closed mouth, fully hairless neck and face.
+BOTTOM RIGHT: exactly the same Sphynx head, same scale and angle, but mouth slightly open meowing, friendly little pink tongue.
+Ultra realistic high fidelity raster game sprites, natural anatomy and details, no illustration. Background outside each head fully transparent, no contact shadows.
