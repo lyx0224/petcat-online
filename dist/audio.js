@@ -1,4 +1,8 @@
 import {clamp} from './model.js';
+
+const idlePurr=.10, fullPurr=1.35;
+const meowGain=2;
+
 export class CatAudio{
   constructor(){this.enabled=false;this.ctx=null;this.lastMeow=-99;}
   async setup(){
@@ -15,7 +19,11 @@ export class CatAudio{
     if(this.ctx.state==='suspended')await this.ctx.resume();
   }
   async toggle(){await this.setup();this.enabled=!this.enabled;this.master.gain.setTargetAtTime(this.enabled?.7:0,this.ctx.currentTime,.12);return this.enabled;}
-  update(contact,hidden=false){if(this.ctx)this.purr.gain.setTargetAtTime(this.enabled&&!hidden?.10+clamp(contact)*.62:0,this.ctx.currentTime,.18);}
+  update(contact,hidden=false){
+    if(!this.ctx)return;
+    const volume=idlePurr+(fullPurr-idlePurr)*clamp(contact);
+    this.purr.gain.setTargetAtTime(this.enabled&&!hidden?volume:0,this.ctx.currentTime,.18);
+  }
   meow(soft=false){
     if(!this.ctx||!this.enabled)return;
     const ctx=this.ctx,t=ctx.currentTime;if(t-this.lastMeow<1.8)return;this.lastMeow=t;
@@ -24,7 +32,10 @@ export class CatAudio{
     source.type='sawtooth';source.frequency.setValueAtTime(soft?510:620,t);source.frequency.exponentialRampToValueAtTime(soft?740:860,t+.13);source.frequency.exponentialRampToValueAtTime(soft?350:410,t+.68);
     filter.type='bandpass';filter.Q.value=3.8;filter.frequency.setValueAtTime(1500,t);filter.frequency.exponentialRampToValueAtTime(700,t+.68);
     vowel.type='lowpass';vowel.frequency.value=2400;
-    body.gain.setValueAtTime(0,t);body.gain.linearRampToValueAtTime(soft?.045:.065,t+.065);body.gain.linearRampToValueAtTime(soft?.035:.06,t+.28);body.gain.exponentialRampToValueAtTime(.001,t+.8);
+    body.gain.setValueAtTime(0,t);
+    body.gain.linearRampToValueAtTime(meowGain*(soft?.045:.065),t+.065);
+    body.gain.linearRampToValueAtTime(meowGain*(soft?.035:.06),t+.28);
+    body.gain.exponentialRampToValueAtTime(meowGain*.001,t+.8);
     source.connect(filter).connect(vowel).connect(body).connect(this.master);source.start(t);source.stop(t+.85);source.onended=()=>{source.disconnect();filter.disconnect();vowel.disconnect();body.disconnect();};
   }
 }
