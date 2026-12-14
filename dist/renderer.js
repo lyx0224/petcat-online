@@ -1,5 +1,5 @@
 import {appearance,prepareHead} from './coat.js';
-import {clamp,lerp,follow,Tail} from './model.js';
+import {clamp,lerp,follow,Tail,REACTIONS,IdleMotion} from './model.js';
 import {CoatSurface,PettingHand,Glance,armChoice} from './contact.js';
 import {TailRibbon,tailSocket} from './tail-renderer.js';
 import {GuardHairs,HairGPU} from './guard-hairs.js';
@@ -114,12 +114,15 @@ export class ElasticSurface {
     const w=pixels?.width??sprite.width*2,h=pixels?.height??sprite.height*2;
     if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
     const breath=reduced?0:.007*Math.sin(time*1.55),field=state.field;
+    const active=field?.active||field?.earActive;
     if(!this.gl||this.lost){
       const target=this.gl?(this.fallback??=surface(w,h)):this.canvas;
       if(target.width!==w||target.height!==h){target.width=w;target.height=h;}
       const c=target.getContext('2d');c.imageSmoothingQuality='high';c.clearRect(0,0,w,h);
-      c.save();c.translate(0,-h*breath*.48);c.scale(1,1+breath);c.drawImage(sprite,0,0,w,h);
-      if(field&&(field.active||state.jaw))this.drawCanvasContact(c,sprite,field,w,h,state.jaw||0);
+      // Scale only once. Clearing a fractional rectangle over the scaled body
+      // leaves a hairline seam around a moving ear on the 2D fallback.
+      const body=field&&(active||state.jaw)?this.canvasPose(sprite,field,state.jaw||0):sprite;
+      c.save();c.translate(0,-h*breath*.48);c.scale(1,1+breath);c.drawImage(body,0,0,w,h);
       c.restore();
       return target;
     }
@@ -134,25 +137,30 @@ export class ElasticSurface {
       if(sprite.headPixels)g.texSubImage2D(g.TEXTURE_2D,0,0,0,g.RGBA,g.UNSIGNED_BYTE,sprite.headPixels);
       this.source=base;this.uploadedFrame=sprite.poseFrame;this.uploadedHead=sprite.headPixels;
     }
-    if(field&&(field.active||this.wasActive)){
+    if(field&&(active||this.wasActive)){
       g.bindBuffer(g.ARRAY_BUFFER,this.dynamic);g.bufferSubData(g.ARRAY_BUFFER,0,field.mesh);
     }
-    this.wasActive=!!field?.active;
+    this.wasActive=!!active;
     g.uniform1i(this.texUniform,0);g.uniform1f(this.breath,breath);g.uniform1f(this.jaw,state.jaw||0);
     g.drawElements(g.TRIANGLES,this.count,g.UNSIGNED_SHORT,0);return this.canvas;
   }
-  drawCanvasContact(c,sprite,field,w,h,jaw){
+  canvasPose(sprite,field,jaw){
     // Warp just the contacted area; the untouched fur stays at full resolution.
     const sw=sprite.width,sh=sprite.height;
-    if(this.pixelSource!==sprite||this.pixelFrame!==sprite.poseFrame){
-      this.pixelSource=sprite;this.pixelFrame=sprite.poseFrame;
-      this.srcPixels=sprite.getContext('2d').getImageData(0,0,sw,sh).data;
-    }
     if(!this.cpu||this.cpu.width!==sw||this.cpu.height!==sh){
       this.cpu=surface(sw,sh);this.cpuContext=this.cpu.getContext('2d');
       this.cpuPixels=this.cpuContext.createImageData(sw,sh);
+      this.pixelSource=null;
     }
-    const out=this.cpuPixels.data,src=this.srcPixels,{cols,rows,mesh}=field,stride=(cols+1)*5;
+    if(this.pixelSource!==sprite||this.pixelFrame!==sprite.poseFrame){
+      this.pixelSource=sprite;this.pixelFrame=sprite.poseFrame;
+      this.srcPixels=sprite.getContext('2d').getImageData(0,0,sw,sh);
+      this.cpuContext.putImageData(this.srcPixels,0,0);
+    }else if(this.dirty){
+      this.cpuContext.putImageData(this.srcPixels,0,0,...this.dirty);
+    }
+    this.dirty=null;
+    const out=this.cpuPixels.data,src=this.srcPixels.data,{cols,rows,mesh}=field,stride=(cols+1)*5;
     let x0=cols,x1=0,y0=rows,y1=0;
     for(let y=0;y<=rows;y++)for(let x=0;x<=cols;x++){
       const i=(y*(cols+1)+x)*5;
@@ -160,7 +168,7 @@ export class ElasticSurface {
       x0=Math.min(x0,x-1);x1=Math.max(x1,x+1);y0=Math.min(y0,y-1);y1=Math.max(y1,y+1);
     }
     if(jaw){x0=0;x1=Math.max(x1,.27*cols);y0=Math.min(y0,.60*rows);y1=rows;}
-    if(x1<=x0||y1<=y0)return;
+    if(x1<=x0||y1<=y0)return sprite;
     // Also bound the work on unusually large displays without downsampling the rest of the cat.
     x0=Math.max(0,Math.floor(x0*sw/cols));x1=Math.min(sw,Math.ceil(x1*sw/cols));
     y0=Math.max(0,Math.floor(y0*sh/rows));y1=Math.min(sh,Math.ceil(y1*sh/rows));
@@ -186,10 +194,9 @@ export class ElasticSurface {
         }
       }
     }
-    const dw=x1-x0,dh=y1-y0,dx=x0*w/sw,dy=y0*h/sh;
-    this.cpuContext.putImageData(this.cpuPixels,0,0,x0,y0,dw,dh);
-    c.clearRect(dx,dy,dw*w/sw,dh*h/sh);
-    c.drawImage(this.cpu,x0,y0,dw,dh,dx,dy,dw*w/sw,dh*h/sh);
+    this.dirty=[x0,y0,x1-x0,y1-y0];
+    this.cpuContext.putImageData(this.cpuPixels,0,0,...this.dirty);
+    return this.cpu;
   }
 }
 export class CatRoom {
@@ -199,6 +206,7 @@ export class CatRoom {
     this.arms=new Map();
     if(this.elastic.gl){try{this.hairGPU=new HairGPU();}catch{this.hairGPU=null;}}
     this.field=new CoatSurface(this.elastic.cols,this.elastic.rows);this.glance=new Glance();
+    this.idle=new IdleMotion();
     this.cache=new Map();this.poseCache=new Map();
     this.state={load:0,field:this.field};this.night=0;this.particles=[];this.ready=false;
   }
@@ -273,6 +281,7 @@ export class CatRoom {
   }
   select(coat){
     this.coat=coat;this.tail.reset(coat.id==='silver'?-1:1);this.field.reset();this.hand.reset();this.glance=new Glance();
+    this.idle.reset();
     this.cancelPreparation?.();this.preparing=null;
     if(!this.cache.has(coat.id)){
       if(this.cache.size===3)this.cache.delete(this.cache.keys().next().value);
@@ -360,14 +369,17 @@ export class CatRoom {
     hand.update(dt,input||preview,b);
     const contact=input&&input.zone!=='tail';
     this.state.load=follow(this.state.load,contact?(input.pressed?1:.82):0,dt,contact?29:12);
+    const busy=input||preview||reaction||this.glance.value>0||this.tail.held||this.tail.releasing;
+    this.idle.step(dt,busy,reduced);
     this.field.step(dt,contact?hand.pads(b):null,this.state.load,{x:hand.vx,y:hand.vy},b.h/b.w,this.hair,reduced);
+    this.field.poseEar(this.coat.shape,this.idle.side,this.idle.ear,b.h/b.w);
     const target=input?.zone==='tail'?{x:(hand.x-this.root.x)/b.w,y:(hand.y-this.root.y)/b.w,t:input.t}:null;
-    this.tail.step(dt,time,target,reduced);
+    this.tail.step(dt,time,target,reduced,this.idle);
     this.night=follow(this.night,night?1:0,dt,3.5);
-    const look=this.glance.step(time,reaction?(reactionId??reaction):null,reduced);
-    // The jaw opens once with a meow, with the displacement feathered into the cheek.
-    const syllable=clamp((time-this.glance.start-.48)/.60);
-    this.state.jaw=reaction==='meow'?Math.sin(Math.PI*syllable)**2*(reduced?.5:1):0;
+    const look=this.glance.step(time,reaction?(reactionId??reaction):null,reduced,reaction==='tail');
+    const cue=REACTIONS[reaction];
+    const syllable=cue?.jawDuration?clamp((time-this.glance.start-cue.voiceAt)/cue.jawDuration):0;
+    this.state.jaw=syllable>0&&syllable<1?Math.sin(Math.PI*syllable)**2*(reduced?.5:1):0;
     const body=this.pose(Math.round(look*20));
     g.setTransform(this.dpr,0,0,this.dpr,0,0);g.clearRect(0,0,w,h);
     const cover=Math.max(w/this.room.width,h/this.room.height);

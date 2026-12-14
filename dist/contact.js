@@ -1,6 +1,14 @@
 // Surface coordinates are UV. Distances and brush velocities use body widths.
 import {clamp,follow,lerp} from './model.js';
 
+// Root and tip of the far and near pinnae in the three resting poses.
+// The signed angle lets the two ears swivel in opposite directions.
+const ears=[
+  [[.125,.355,.060,.175,.20],[.202,.595,.299,.755,-.16]],
+  [[.127,.368,.072,.202,.22],[.200,.574,.294,.711,-.17]],
+  [[.110,.419,.038,.165,.17],[.193,.675,.296,.855,-.15]]
+];
+
 export class CoatSurface {
   constructor(cols=82,rows=46){
     this.cols=cols;this.rows=rows;
@@ -14,7 +22,36 @@ export class CoatSurface {
   }
   reset(){
     for(const buffer of [this.depth,this.napX,this.napY,this.weight,this.touch,this.released,this.mesh])buffer.fill(0);
-    this.lastPads=null;this.active=false;this.hairBounds=null;
+    this.lastPads=null;this.active=false;this.earActive=false;this.hairBounds=null;
+  }
+  poseEar(shape,side,amount,aspect){
+    // Contact rewrites the grid each frame. At rest only clear the last ear pose.
+    const {cols,rows,mesh}=this;
+    if(this.earActive&&!this.active)mesh.fill(0);
+    this.earActive=Math.abs(amount)>.001;
+    if(!this.earActive)return;
+    const [x0,y0,tx,ty,angle]=ears[shape][side];
+    const dx=tx-x0,dy=(ty-y0)*aspect,length=Math.hypot(dx,dy);
+    const ax=dx/length,ay=dy/length;
+    for(let y=0;y<=rows;y++)for(let x=0;x<cols*.39;x++){
+      const u=x/cols,v=y/rows,rx=u-x0,ry=(v-y0)*aspect;
+      const along=(rx*ax+ry*ay)/length,across=rx*ay-ry*ax;
+      // The base and cheek stay still. The rim folds a little more than the bowl.
+      if(along<=0||along>=1.8)continue;
+      const width=.098-.012*clamp(along);
+      if(Math.abs(across)>=width)continue;
+      // Feather before the neck, where the independent guard hairs begin.
+      const mask=side?ease((.39-u)/.08)*ease((v-.40)/.12):ease((.55-v)/.10);
+      const weight=mask*ease(along/.81)*ease((1.8-along)/.8)*ease(1-Math.abs(across)/width);
+      const bend=amount*weight*Math.min(1,.11/Math.hypot(rx,ry));
+      const theta=angle*bend;
+      const cos=Math.cos(theta)-1,sin=Math.sin(theta);
+      const fold=.065*bend*length*clamp(along);
+      const i=(y*(cols+1)+x)*5;
+      mesh[i]+=rx*cos-ry*sin-ax*fold;
+      mesh[i+1]+=(rx*sin+ry*cos-ay*fold)/aspect;
+      mesh[i+2]+=.085*bend*across/width;
+    }
   }
   step(dt,pads,pressure,velocity,aspect,hair=1,reduced=false){
     if(!pads&&!this.active)return;
@@ -246,13 +283,13 @@ export class PettingHand{
 const ease=t=>(t=clamp(t),t*t*(3-2*t));
 export class Glance{
   constructor(){this.value=0;this.start=0;this.initial=0;this.event=null;}
-  step(time,event,reduced){
+  step(time,event,reduced,alert=false){
     if(event!==this.event){
       this.event=event;this.start=time;this.initial=this.value;
     }
     const age=time-this.start;
-    if(event){
-      const pause=reduced?0:.10,raise=reduced?.25:.48,settle=reduced?.28:.56;
+    if(event!=null){
+      const pause=reduced?0:alert?.03:.10,raise=reduced?.25:alert?.28:.48,settle=reduced?.28:alert?.35:.56;
       if(age<pause)return this.value;
       const first=Math.max(this.initial,.5);
       if(age<pause+raise)this.value=lerp(this.initial,first,ease((age-pause)/raise));

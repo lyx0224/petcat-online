@@ -58,6 +58,20 @@ test('a glance raises in two stages, holds, then eases back from its current pos
   assert.ok(g.step(4.5,null,false)<.5);assert.equal(g.step(5,null,false),0);
 });
 
+test('a tail glance lifts promptly even at time zero and settles from its current pose',()=>{
+  const g=new Glance();
+  g.step(0,0,false,true);
+  assert.ok(g.step(.3,0,false,true)>.45);
+  assert.equal(g.step(.7,0,false,true),1);
+  assert.equal(g.step(2.1,null,false),1);
+  const halfway=g.step(2.6,null,false);
+  assert.ok(halfway>0&&halfway<1);
+  assert.equal(g.step(2.65,2.65,false,true),halfway);
+  assert.equal(g.step(3.35,2.65,false,true),1);
+  g.step(4.8,null,false);
+  assert.equal(g.step(5.7,null,false),0);
+});
+
 test('grasping a curled tail near the root does not accordion its centerline',()=>{
   const tail=new Tail(),grip=26,p=tail.nodes[grip];
   // Move the near-tip contact inward, hold it there, then reverse the drag.

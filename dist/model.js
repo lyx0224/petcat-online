@@ -22,27 +22,113 @@ export const COATS=[
 const defaultCoat=COATS.find(coat=>coat.id==='orange');
 export const resolveCoat=id=>COATS.find(coat=>coat.id===id)??defaultCoat;
 
+// Voice and jaw use the same clock, including when a tail touch interrupts a glance.
+export const REACTIONS={
+  look:{duration:4.2},
+  meow:{duration:3.4,voiceAt:.48,jawDuration:.60},
+  tail:{duration:2.1,voiceAt:.30,jawDuration:.34}
+};
+
 export class Companion {
-  constructor(total=0){this.total=total;this.affection=0;this.travel=0;this.lastReaction=-20;this.reaction=null;this.until=0;this.combo=0;this.quiet=0;this.enabled=true;}
+  constructor(total=0){this.total=total;this.affection=0;this.travel=0;this.quiet=0;this.enabled=true;this.resetReactions();}
+  resetReactions(){
+    this.reaction=null;this.lastReaction=this.lastTail=-Infinity;this.until=0;this.combo=0;this.voicePending=false;
+  }
   stroke(distance,dt,time,zone='back'){
     if(!Number.isFinite(distance)||distance<0)return false;
     this.quiet=0;
-    this.affection=clamp(this.affection+Math.min(distance,.12)*.14);
+    const tail=zone==='tail';
+    if(!tail)this.affection=clamp(this.affection+Math.min(distance,.12)*.14);
     this.travel+=Math.min(distance,.12);let counted=false;
-    while(this.travel>=.2){this.total++;this.combo++;this.travel-=.2;counted=true;}
-    if(this.enabled&&time-this.lastReaction>10&&this.combo>=4){this.react(zone==='head'?'look':this.combo%3===0?'meow':'look',time);this.combo=0;}
+    while(this.travel>=.2){this.total++;if(!tail)this.combo++;this.travel-=.2;counted=true;}
+    if(!tail&&this.enabled&&time-this.lastReaction>10&&this.combo>=4){this.react(zone==='head'?'look':this.combo%3===0?'meow':'look',time);this.combo=0;}
     return counted;
   }
   react(kind,time,forced=false){
-    if(!forced&&(!this.enabled||time-this.lastReaction<7))return false;
-    this.reaction=kind;this.until=time+(kind==='meow'?3.4:4.2);this.lastReaction=time;return true;
+    // A stroke often reaches the tail just as petting has triggered a happy look.
+    const tail=kind==='tail';
+    if(!forced&&(!this.enabled||(tail?time-this.lastTail<2.6:time-this.lastReaction<7)))return false;
+    if(tail){this.lastTail=time;this.combo=0;}
+    const cue=REACTIONS[kind];
+    this.reaction=kind;this.until=time+cue.duration;this.lastReaction=time;
+    this.voicePending=cue.voiceAt!=null;
+    return true;
+  }
+  takeVoice(time,audioReady=true){
+    // Keep this cue only for the lifetime of the reaction while audio wakes up.
+    if(!audioReady||!this.voicePending||!this.reaction||time<this.lastReaction+REACTIONS[this.reaction].voiceAt)return null;
+    this.voicePending=false;
+    return this.reaction;
   }
   tick(dt,time){
     this.quiet+=dt;
     if(this.quiet>6)this.affection=Math.max(0,this.affection-dt*.0015);
-    if(this.reaction&&time>this.until){this.reaction=null;return true;}return false;
+    if(this.reaction&&time>this.until){this.reaction=null;this.voicePending=false;return true;}return false;
   }
 }
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
+// A quick contraction, a smaller recoil and a soft landing.
+const flick=t=>smooth(t/.25)-1.16*smooth((t-.25)/.38)+.16*smooth((t-.63)/.37);
+
+export class IdleMotion {
+  constructor(random=Math.random){
+    this.random=random;
+    this.reset();
+  }
+  reset(){
+    this.earIn=1.8+this.random()*1.5;
+    this.tailIn=4.2+this.random()*2.2;
+    this.action=null;this.ear=0;this.side=0;this.strength=0;this.fade=0;
+  }
+  step(dt,busy,reduced=false){
+    if(busy||reduced||this.fade>0){
+      // When a hand arrives, settle from the current pose instead of snapping.
+      if(this.action&&!reduced){
+        this.fade+=dt/(this.action==='ear'?.12:.28);
+        this.strength=this.amplitude*(1-smooth(this.fade));
+        if(this.action==='ear')this.ear=this.strength*this.pose;
+        if(this.fade<1)return;
+      }
+      this.earIn=null;this.action=null;this.fade=this.ear=this.strength=0;
+      return;
+    }
+    if(this.earIn===null)this.reset();
+    if(!this.action){
+      this.earIn-=dt;this.tailIn-=dt;
+      if(this.earIn>0&&this.tailIn>0)return;
+      this.age=0;
+      if(this.earIn<=0){
+        this.action='ear';this.earIn=4+this.random()*5;
+        this.side=this.random()<.54?0:1;
+        this.double=this.random()<.24;
+        this.duration=.36+this.random()*.12;
+        this.amplitude=.76+this.random()*.24;
+      }else{
+        this.action='tail';this.tailIn=5.5+this.random()*6;
+        this.duration=1.18+this.random()*.54;
+        this.amplitude=(this.random()<.75?-.42:.24)*(.72+this.random()*.28);
+      }
+      this.strength=this.amplitude;
+    }
+    this.age+=dt;
+    const t=this.age/this.duration,ear=this.action==='ear';
+    if(ear){
+      this.pose=flick(t)+(this.double?.55*flick((t-.89)*1.25):0);
+      this.ear=this.strength*this.pose;
+    }
+    if(t>=(ear?(this.double?1.69:1):1.23)){
+      this.action=null;this.ear=this.strength=0;
+      this.earIn=Math.max(1.1,this.earIn);this.tailIn=Math.max(1.1,this.tailIn);
+    }
+  }
+  tailBend(u){
+    if(this.action!=='tail')return 0;
+    // The base stays planted. Motion travels down the curve to the tip.
+    const along=clamp((u-.3)/.7);
+    return this.strength*smooth(along)*flick(this.age/this.duration-.23*along);
+  }
+}
+
 export class Tail {
   constructor(n=32){this.n=n;this.reset();}
   reset(side=1){
@@ -55,10 +141,9 @@ export class Tail {
       return {x,y,restX:x,restY:y};
     });
   }
-  step(dt,time,target=null,reduced=false){
+  step(dt,time,target=null,reduced=false,idle=null){
     const nodes=this.nodes,last=nodes.length-1,segment=this.length/last;
     const distance=target?Math.hypot(target.x,target.y):0;
-    const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
     if(!target||distance>.67){
       if(this.held){
         this.releaseAge=0;this.releasing=true;
@@ -76,7 +161,7 @@ export class Tail {
       const delay=reduced?0:.33,duration=reduced?.56:1.85;
       for(let i=1;i<=last;i++){
         const n=nodes[i],a=nodes[i-1],u=i/last;
-        const sway=reduced?0:.062*u*u*Math.sin(time*1.24-u*2.7);
+        const sway=reduced||this.releasing||!idle?0:Math.sign(n.restY)*idle.tailBend(u);
         const rx=n.restX-a.restX,ry=n.restY-a.restY;
         const rest=Math.atan2(ry,rx)+sway;
         const f=this.releasing?smooth((this.releaseAge-delay-.28*(1-u))/duration):1;

@@ -10,6 +10,8 @@ const prefs={coat:coat.id,arm:armChoice(saved.arm),night:!!saved.night,sound:!!s
 const total=Number.isSafeInteger(saved.total)&&saved.total>=0?saved.total:0;
 const model=new Companion(total),audio=new CatAudio();
 model.enabled=prefs.reactions;
+const tailLines=['喵！别摸尾巴嘛。','尾巴不行，摸摸头？','这条尾巴归我管！'];
+let tailLine=0;
 const scene=$('scene'),canvas=$('world');
 const armPicker=$('arm-picker'),armButtons=armPicker.querySelectorAll('button');
 let armPreviewUntil=0,armRequest=0;
@@ -27,7 +29,8 @@ function announce(text){clearTimeout(liveTimer);liveTimer=setTimeout(()=>$('anno
 function toast(text,duration=2600,source='scene'){
   $('bubble').dataset.source=source;
   $('bubble').textContent=text;$('bubble').classList.add('show');clearTimeout(bubbleTimer);
-  bubbleTimer=setTimeout(()=>$('bubble').classList.remove('show'),duration);announce(text);
+  if(duration)bubbleTimer=setTimeout(()=>$('bubble').classList.remove('show'),duration);
+  announce(text);
 }
 function showArmChoice(busy=false){
   armPicker.setAttribute('aria-busy',String(busy));
@@ -80,7 +83,7 @@ function select(id,initial=false){
   $('coat-position').textContent=String(COATS.indexOf(coat)+1).padStart(2,'0')+' / '+COATS.length;
   scene.setAttribute('aria-label',coat.kind+'小屋，用鼠标或手指抚摸猫咪。空格摸背，T摸尾巴，H换手臂，M喵呜。');
   armPreviewUntil=0;
-  updateRanges();input=previous=null;model.reaction=null;reactionSeen=null;headTime=0;
+  updateRanges();leave();model.resetReactions();reactionSeen=null;tailLine=0;
   if(room?.ready)layout();
   if(!initial){persist();toast('今天，陪'+coat.name+'一会儿。');}
 }
@@ -106,24 +109,42 @@ for(const id of ['size','width'])$(id).addEventListener('input',()=>{
 });
 $('reset').addEventListener('click',()=>{prefs.proportions[coat.id]={size:5,width:5};updateRanges();layout();persist();});
 $('reactions').checked=prefs.reactions;
-$('reactions').addEventListener('change',()=>{prefs.reactions=$('reactions').checked;model.enabled=prefs.reactions;if(!prefs.reactions){model.reaction=null;$('bubble').classList.remove('show');}persist();});
+$('reactions').addEventListener('change',()=>{
+  prefs.reactions=$('reactions').checked;model.enabled=prefs.reactions;
+  if(!prefs.reactions){model.resetReactions();reactionSeen=null;$('bubble').classList.remove('show');}
+  persist();
+});
 $('theme').addEventListener('click',()=>{prefs.night=!prefs.night;theme();persist();});
-async function unlockAudio(){
-  if(prefs.sound&&!audio.enabled){try{await audio.setup();audio.enabled=true;audio.master.gain.setTargetAtTime(.7,audio.ctx.currentTime,.1);}catch{prefs.sound=false;updateSound();}}
+async function unlockAudio(e){
+  if(!prefs.sound||audio.ready||e?.target.closest?.('#sound'))return;
+  try{await audio.setEnabled(true);}
+  catch{
+    if(!prefs.sound||audio.ready)return;
+    prefs.sound=false;audio.setEnabled(false);updateSound();
+    toast('这里暂时播放不了声音，试试其他浏览器。');
+  }
 }
+// A mouse move can start petting before the browser permits playback.
+// Retry from a real gesture, including the end of a touch on mobile.
+document.addEventListener('pointerdown',unlockAudio,true);
+document.addEventListener('pointerup',unlockAudio,true);
+document.addEventListener('keydown',unlockAudio,true);
 function updateSound(){
-  $('sound').setAttribute('aria-pressed',String(prefs.sound));$('sound').setAttribute('aria-label',prefs.sound?'关闭声音':'开启声音');$('sound').title=prefs.sound?'关闭呼噜声':'开启呼噜声';
+  const label=prefs.sound?'关闭声音':'开启声音';
+  $('sound').setAttribute('aria-pressed',String(prefs.sound));$('sound').setAttribute('aria-label',label);$('sound').title=label;
   $('sound').innerHTML='<svg><use href="#i-'+(prefs.sound?'sound':'muted')+'"/></svg>';
 }
-$('sound').addEventListener('click',async()=>{
-  $('sound').disabled=true;
-  try{if(prefs.sound&&!audio.enabled){prefs.sound=false;}else prefs.sound=await audio.toggle();updateSound();persist();if(prefs.sound)toast('呼噜噜……听见了吗？');}
-  catch{toast('这里暂时播放不了声音，试试其他浏览器。');}
-  finally{$('sound').disabled=false;}
+$('sound').addEventListener('click',()=>{
+  prefs.sound=!prefs.sound;
+  if(prefs.sound){
+    unlockAudio();
+    if(model.reaction!=='tail')toast('呼噜噜……听见了吗？');
+  }else audio.setEnabled(false);
+  updateSound();persist();
 });
 function greet(){
   if(!ready)return;
-  unlockAudio();model.react('meow',time,true);model.affection=clamp(model.affection+.035);
+  model.react('meow',time,true);model.affection=clamp(model.affection+.035);
   reactionSeen=null;announce(coat.name+'转过头，喵呜回应你。');
 }
 $('call').addEventListener('click',greet);
@@ -139,9 +160,12 @@ function pointer(e){
     if(reach<.58&&(pressed||step<.09)&&p.x>room.root.x)hit={...input,...p,zone:'tail'};
   }
   if(hit){
+    if(!input&&!audio.ctx)unlockAudio();
+    // Detect entry here so even a short tap between animation frames counts.
+    if(hit.zone==='tail'&&(input?.zone!=='tail'||e.type==='pointerdown'))model.react('tail',time);
     let dx=0,dy=0;if(previous){dx=(p.x-previous.x)/b.w;dy=(p.y-previous.y)/b.h;}
     const dist=previous&&input?Math.hypot(dx,dy*.6):0;
-    if(dist>.0003&&dist<.18){if(model.stroke(dist,1/60,time,hit.zone)){persist();$('stroke-count').textContent=model.total;if(model.total%4===0&&!reduced)room.addHeart(p.x,p.y-20);}}
+    if(dist>.0003&&dist<.18)stroke(dist,1/60,p,hit.zone);
     input={...hit,dx:clamp(dx*32,-1,1),dy:clamp(dy*32,-1,1),pressed};previous=p;scene.classList.add('interacting');
   }else{input=previous=null;scene.classList.remove('interacting');}
 }
@@ -149,7 +173,7 @@ scene.addEventListener('pointermove',pointer);
 scene.addEventListener('pointerenter',pointer);
 scene.addEventListener('pointerdown',e=>{
   if(e.target.closest('button')||activeId!==null||e.button!==0)return;
-  unlockAudio();keyboard=null;pressed=true;activeId=e.pointerId;
+  keyboard=null;pressed=true;activeId=e.pointerId;
   scene.focus({preventScroll:true});try{scene.setPointerCapture(e.pointerId);}catch{}pointer(e);
 });
 scene.addEventListener('pointerup',e=>{
@@ -164,7 +188,8 @@ scene.addEventListener('keydown',e=>{
   if(e.target.closest('button'))return;
   const key=e.code;if(!['Space','KeyT','KeyM'].includes(key))return;e.preventDefault();
   if(key==='KeyM'){if(!e.repeat)greet();return;}if(e.repeat||!ready)return;
-  unlockAudio();pressed=true;keyboard=key==='KeyT'?'tail':'back';keyStart=time;previous=null;
+  pressed=true;keyboard=key==='KeyT'?'tail':'back';keyStart=time;previous=null;
+  if(keyboard==='tail')model.react('tail',time);
 });
 scene.addEventListener('keyup',e=>{if(['Space','KeyT'].includes(e.code)){e.preventDefault();leave();}});
 document.addEventListener('keydown',e=>{
@@ -193,7 +218,26 @@ const guide=$('guide');
 $('help').addEventListener('click',()=>{leave();guide.showModal();});
 guide.querySelector('button').addEventListener('click',()=>guide.close());
 guide.addEventListener('click',e=>{if(e.target===guide){const r=guide.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)guide.close();}});
-let uiTimer=0,pendingMeow=null;
+function stroke(dist,dt,p,zone){
+  if(!model.stroke(dist,dt,time,zone))return;
+  persist();$('stroke-count').textContent=model.total;
+  if(model.total%4===0&&!reduced&&zone!=='tail'&&model.reaction!=='tail')room.addHeart(p.x,p.y-20);
+}
+function showReaction(kind){
+  if(kind==='tail'){
+    // Let the pose end the bubble, even when slow frames stretch the animation.
+    toast(tailLines[tailLine++%tailLines.length],0,'tail');
+    return;
+  }
+  toast(kind==='meow'?'喵呜～ 是在叫我吗？':'嗯？你还在呀。',kind==='meow'?3000:3400);
+  if(!reduced){const b=room.body;room.addHeart(b.x+b.w*.18,b.y-4);}
+}
+function mood(){
+  if(model.reaction==='meow')return '喵呜，我听见啦';
+  if(model.reaction==='tail'||input?.zone==='tail')return '尾巴有点怕痒';
+  return model.affection>.7?'已经把你当自己人了':model.affection>.3?'舒服得想一直赖着你':input?'呼噜噜，好喜欢这样':'刚好，你也有空';
+}
+let uiTimer=0;
 function frame(ms){
   requestAnimationFrame(frame);
   if(!ready||document.hidden){last=0;return;}
@@ -204,7 +248,7 @@ function frame(ms){
       const u=.23+.56*(.5-.5*Math.cos(age*2.1)),v=.50+.05*Math.sin(age*2.1);
       const p={x:b.x+u*b.w,y:b.y+v*b.h};
       const dist=previous?Math.hypot(p.x-previous.x,(p.y-previous.y)*.6)/b.w:0;
-      if(model.stroke(dist,dt,time,'back')){persist();$('stroke-count').textContent=model.total;if(model.total%4===0&&!reduced)room.addHeart(p.x,p.y-20);}
+      stroke(dist,dt,p,'back');
       input={...p,u,v,zone:'back',dx:Math.sin(age*2.1)*.8,dy:0,pressed:true};previous=p;
     }else{
       const glide=(start,duration)=>.5-.5*Math.cos(Math.PI*clamp((age-start)/duration));
@@ -218,22 +262,28 @@ function frame(ms){
   }else if(input){input.dx*=Math.exp(-dt*7);input.dy*=Math.exp(-dt*7);}
   if(input?.zone==='head'&&prefs.reactions){headTime+=dt;if(headTime>3.4){model.react('look',time);headTime=0;}}else headTime=0;
   model.tick(dt,time);
-  if(model.reaction&&model.reaction!==reactionSeen){
+  if(model.reaction!==reactionSeen){
     reactionSeen=model.reaction;
-    toast(model.reaction==='meow'?'喵呜～ 是在叫我吗？':'嗯？你还在呀。',model.reaction==='meow'?3000:3400);
-    if(model.reaction==='meow')pendingMeow=model.lastReaction+.48;
-    if(!reduced){const b=room.body;room.addHeart(b.x+b.w*.18,b.y-4);}
-  }else if(!model.reaction)reactionSeen=null;
-  if(pendingMeow!==null&&time>=pendingMeow){
-    if(model.reaction==='meow')audio.meow();
-    pendingMeow=null;
+    if(reactionSeen)showReaction(reactionSeen);
+    else if($('bubble').dataset.source==='tail')$('bubble').classList.remove('show');
+    uiTimer=.35;
   }
+  const voice=model.takeVoice(time,audio.ready);
+  if(voice)audio.vocalize(voice);
   if(input)armPreviewUntil=0;
   const b=room.body;
   const preview=time<armPreviewUntil?{zone:'preview',x:b.x+b.w*.58,y:b.y+b.h*.36}:null;
   room.draw(dt,time,input,{night:prefs.night,reaction:model.reaction,reactionId:model.lastReaction,reduced,preview});
-  audio.update(input?room.state.load:0);
-  uiTimer+=dt;if(uiTimer>.35){uiTimer=0;$('bond-fill').style.width=(3+model.affection*97)+'%';$('mood').textContent=model.reaction==='meow'?'喵呜，我听见啦':model.affection>.7?'已经把你当自己人了':model.affection>.3?'舒服得想一直赖着你':input?'呼噜噜，好喜欢这样':'刚好，你也有空';}
+  audio.update(input?room.state.load:0,model.reaction==='tail'||input?.zone==='tail');
+  uiTimer+=dt;
+  if(uiTimer>.35){
+    uiTimer=0;$('bond-fill').style.width=(3+model.affection*97)+'%';$('mood').textContent=mood();
+    const hint=model.reaction==='tail'&&!audio.ready
+      ?(prefs.sound?'点一下画面，听听它的叫声。':'打开扬声器，听听它的叫声。')
+      :'把手放上来，慢慢顺着背摸。';
+    const caption=$('scene-caption').lastChild;
+    if(caption.textContent!==hint)caption.textContent=hint;
+  }
 }
 async function init(){
   ready=false;leave();showArmChoice(true);
