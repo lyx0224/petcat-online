@@ -50,10 +50,12 @@ test('a grasp starts near the contact segment, slides outward and releases witho
   assert.ok(Math.hypot(after.x-after.restX,after.y-after.restY)<.08);
 });
 
-test('a glance raises in two stages, holds, then eases back from its current pose',()=>{
+test('a glance lifts continuously, holds, then eases back from its current pose',()=>{
   const g=new Glance();g.step(0,7,false);
   assert.equal(g.step(.08,7,false),0);
-  assert.ok(g.step(.35,7,false)<.5);assert.equal(g.step(.58,7,false),.5);
+  assert.ok(g.step(.35,7,false)<.5);
+  assert.ok(g.step(.54,7,false)<.45);assert.equal(g.step(.58,7,false),.5);
+  assert.ok(g.step(.62,7,false)>.55);
   assert.equal(g.step(1.2,7,false),1);assert.equal(g.step(4,null,false),1);
   assert.ok(g.step(4.5,null,false)<.5);assert.equal(g.step(5,null,false),0);
 });

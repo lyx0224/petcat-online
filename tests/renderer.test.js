@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ElasticSurface} from '../dist/renderer.js';
+import {CatRoom,ElasticSurface} from '../dist/renderer.js';
+import {Gaze} from '../dist/gaze.js';
 
 function canvasFactory(contextFactory){
   return ()=>{
@@ -47,6 +48,27 @@ test('GPU initialization errors fall back to a new 2D canvas and still draw the 
   const result=renderer.draw({width:100,height:50},{load:.3},0,false);
   assert.equal(result,renderer.canvas);assert.equal(contexts[0].draws,1);
 });
+test('first frame with a cached hair module still paints the body and separate strands',t=>{
+  const previous=globalThis.document;
+  globalThis.document={createElement:canvasFactory(()=>null)};
+  t.after(()=>{globalThis.document=previous;});
+  const ctx={...context2D(),setTransform(){}};
+  const room=new CatRoom({getContext:()=>ctx});
+  const passes=[];
+  Object.assign(room,{
+    ready:true,w:600,h:400,dpr:1,room:{width:600,height:400},
+    coat:{shape:0},gaze:new Gaze(),hair:1,body:{x:50,y:100,w:400,h:200},
+    sprites:{body:{},shadow:{draw(){}}},ribbon:{draw(){},drawRoot(){}},
+    elastic:{gl:{},draw(body,state){passes.push(state.fibers?'combined':'body');return body;}},
+    fibers:{draw(){passes.push('strands');}}
+  });
+  room.draw(1/60,0,null);
+  assert.deepEqual(passes,['body','strands']);
+  room.fibers.restingLayer=()=>({});
+  room.draw(1/60,1/60,null);
+  assert.deepEqual(passes,['body','strands','combined']);
+});
+
 test('a lost GPU context uses a correctly sized backup canvas',t=>{
   const gl=mockGL(),contexts=[],previous=globalThis.document;
   globalThis.document={createElement:canvasFactory(type=>{
@@ -113,4 +135,23 @@ test('precomputed poses update only the head region until the base is restored',
   const second={...base,base,poseFrame:2,headPixels:{name:'second'}};
   for(const sprite of [base,first,first,second,base,base])renderer.draw(sprite,{},1,true);
   assert.deepEqual(uploads,['base','first','second','base']);
+});
+
+test('fixations refresh only eye patches and lowering the head replaces them',t=>{
+  const gl=mockGL(),previous=globalThis.document;
+  for(const method of ['viewport','clearColor','clear','pixelStorei','uniform1i','uniform1f','drawElements'])gl[method]=()=>{};
+  const updates=[];
+  gl.texImage2D=()=>{};
+  gl.texSubImage2D=(_target,_level,x,y,_format,_type,pixels)=>updates.push([x,y,pixels.name]);
+  globalThis.document={createElement:canvasFactory(type=>type==='webgl'?gl:context2D())};
+  t.after(()=>{globalThis.document=previous;});
+  const renderer=new ElasticSurface(),base={width:1320,height:717};
+  const sprite={...base,base,poseFrame:20,headPixels:{name:'face'},
+    eyes:[{x:18,y:355,pixels:{name:'far'}},{x:224,y:448,pixels:{name:'near'}}]};
+  renderer.draw(sprite,{},1,false);
+  renderer.draw(sprite,{},1.2,false);
+  sprite.poseFrame=19;sprite.headPixels={name:'lower'};sprite.eyes=null;
+  renderer.draw(sprite,{},1.3,false);
+  assert.deepEqual(updates,[[0,0,'face'],[18,355,'far'],[224,448,'near'],
+    [18,355,'far'],[224,448,'near'],[0,0,'lower']]);
 });

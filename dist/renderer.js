@@ -1,8 +1,9 @@
-import {appearance,prepareHead} from './coat.js';
+import {appearance,prepareHead} from './coat.js?v=2';
 import {clamp,lerp,follow,Tail,REACTIONS,IdleMotion} from './model.js';
-import {CoatSurface,PettingHand,Glance,armChoice} from './contact.js';
+import {CoatSurface,PettingHand,Glance,armChoice} from './contact.js?v=2';
+import {Gaze,EyeRig} from './gaze.js';
 import {TailRibbon,tailSocket} from './tail-renderer.js';
-import {GuardHairs,HairGPU} from './guard-hairs.js';
+import {GuardHairs,HairGPU} from './guard-hairs.js?v=2';
 const surface=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c;};
 const image=src=>new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(new Error('无法加载素材 '+src));i.src=src;});
 function cut(image,x,y,w,h,trim=true){
@@ -21,6 +22,57 @@ function hitMask(sprite){
   const mask=surface(Math.min(320,sprite.width),Math.min(320,sprite.width)*sprite.height/sprite.width);
   const g=mask.getContext('2d',{willReadFrequently:true});g.drawImage(sprite,0,0,mask.width,mask.height);
   return g.getImageData(0,0,mask.width,mask.height);
+}
+
+// Project the rendered silhouette onto the cushion. Use a small mask for
+// soft shadows, and let only the lifted end move away from the contact spot.
+class CushionShadow{
+  constructor(body){
+    const h=Math.round(224*body.height/body.width)+24;
+    this.mask=surface(248,h);this.penumbra=surface(248,h);
+    this.context=this.mask.getContext('2d');
+    this.blur=this.penumbra.getContext('2d');
+    const ramp=this.context.createLinearGradient(0,0,190,0);
+    ramp.addColorStop(0,'#000');ramp.addColorStop(.32,'#000');
+    ramp.addColorStop(.80,'rgba(0,0,0,0)');ramp.addColorStop(1,'rgba(0,0,0,0)');
+    this.ramp=ramp;
+    this.update(body,0);
+  }
+  update(body,height){
+    const {mask,context:c,blur:g}=this,w=mask.width,h=mask.height;
+    c.clearRect(0,0,w,h);
+    c.drawImage(body,12,12,w-24,h-24);
+    c.globalCompositeOperation='source-in';c.fillStyle='#000';c.fillRect(0,0,w,h);
+    c.globalCompositeOperation='source-over';
+    g.clearRect(0,0,w,h);
+    g.filter='blur(2px)';g.drawImage(mask,0,0);g.filter='none';
+    if(height>0){
+      g.globalCompositeOperation='destination-out';g.globalAlpha=height;
+      g.fillStyle=this.ramp;g.fillRect(0,0,w,h);
+      g.globalCompositeOperation='source-over';
+      c.globalCompositeOperation='destination-in';c.fillStyle=this.ramp;c.fillRect(0,0,w,h);
+      c.globalCompositeOperation='source-over';
+      g.globalAlpha=height*.83;g.filter='blur(3.5px)';
+      g.drawImage(mask,2.5*height,4.5*height);g.globalAlpha=1;
+    }
+    g.filter='none';
+    this.height=height;
+  }
+  draw(g,body,rendered,b,field,frame){
+    const {neck,mesh,cols,rows}=field;
+    const height=clamp(neck.extension*.8+neck.load*.2);
+    const i=(Math.round(.74*rows)*(cols+1)+Math.round(.14*cols))*5;
+    // Keep the shadow when movement is subpixel at mask resolution.
+    if((height||this.height)&&(frame!==this.frame||Math.abs(height-this.height)>.055||
+      Math.abs(mesh[i]-this.x)>.003||Math.abs(mesh[i+1]-this.y)>.005||!height)){
+      this.update(height?rendered:body,height);
+      this.frame=frame;this.x=mesh[i];this.y=mesh[i+1];
+    }
+    const padX=b.w*12/224,padY=b.h*12/(this.mask.height-24);
+    g.save();g.globalAlpha=.23;
+    g.drawImage(this.penumbra,b.x-padX+b.w*.005,b.y-padY+b.w*.013,b.w+2*padX,b.h+2*padY);
+    g.restore();
+  }
 }
 export class ElasticSurface {
   constructor(){
@@ -64,11 +116,16 @@ export class ElasticSurface {
       #else
       precision mediump float;
       #endif
-      uniform sampler2D tex;
+      uniform sampler2D tex, fibers;
+      uniform float fiberOpacity;
       varying vec2 uv,pile; varying float light;
       void main(){
         vec2 flow=pile*vec2(.003,.0045);
         vec4 color=texture2D(tex,clamp(uv-flow,0.,1.));
+        if(fiberOpacity>0.){
+          vec4 strands=texture2D(fibers,uv)*fiberOpacity;
+          color.rgb=color.rgb*(1.-strands.a)+strands.rgb*color.a;
+        }
         vec3 detail=texture2D(tex,clamp(uv-flow*.62,0.,1.)).rgb;
         float sheen=dot(pile,vec2(.083,-.092));
         float gloss=max(0.,sheen)*.43*color.a;
@@ -102,6 +159,9 @@ export class ElasticSurface {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices),gl.STATIC_DRAW);this.count=indices.length;
     this.texUniform=gl.getUniformLocation(program,'tex');this.breath=gl.getUniformLocation(program,'breath');this.jaw=gl.getUniformLocation(program,'jaw');
+    this.fiberUniform=gl.getUniformLocation(program,'fibers');
+    this.opacity=gl.getUniformLocation(program,'fiberOpacity');
+    this.fiberSource=null;
     this.texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.texture);
     for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);
     for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
@@ -114,7 +174,7 @@ export class ElasticSurface {
     const w=pixels?.width??sprite.width*2,h=pixels?.height??sprite.height*2;
     if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
     const breath=reduced?0:.007*Math.sin(time*1.55),field=state.field;
-    const active=field?.active||field?.earActive;
+    const active=field?.active||field?.earActive||field?.headActive;
     if(!this.gl||this.lost){
       const target=this.gl?(this.fallback??=surface(w,h)):this.canvas;
       if(target.width!==w||target.height!==h){target.width=w;target.height=h;}
@@ -128,6 +188,22 @@ export class ElasticSurface {
     }
     const g=this.gl;
     g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);
+    // Attach resting strands to the same grid as the coat. The independent
+    // hair renderer takes over only when the fingers bend individual tips.
+    if(state.fibers&&this.fiberSource!==state.fibers){
+      g.activeTexture(g.TEXTURE1);
+      if(!this.fiberSource){
+        this.fiberTexture=g.createTexture();g.bindTexture(g.TEXTURE_2D,this.fiberTexture);
+        for(const k of [g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,k,g.LINEAR);
+        for(const k of [g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,k,g.CLAMP_TO_EDGE);
+        g.uniform1i(this.fiberUniform,1);
+      }
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,state.fibers.restingLayer());
+      this.fiberSource=state.fibers;
+      g.activeTexture(g.TEXTURE0);
+    }
+    g.uniform1f(this.opacity,state.fibers?.67:0);
     const base=sprite.base||sprite;
     if(this.source!==base||this.uploadedFrame!==sprite.poseFrame||this.uploadedHead!==sprite.headPixels){
       g.bindTexture(g.TEXTURE_2D,this.texture);g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
@@ -136,6 +212,9 @@ export class ElasticSurface {
       }
       if(sprite.headPixels)g.texSubImage2D(g.TEXTURE_2D,0,0,0,g.RGBA,g.UNSIGNED_BYTE,sprite.headPixels);
       this.source=base;this.uploadedFrame=sprite.poseFrame;this.uploadedHead=sprite.headPixels;
+    }
+    if(sprite.eyes)for(const {x,y,pixels} of sprite.eyes){
+      g.texSubImage2D(g.TEXTURE_2D,0,x,y,g.RGBA,g.UNSIGNED_BYTE,pixels);
     }
     if(field&&(active||this.wasActive)){
       g.bindBuffer(g.ARRAY_BUFFER,this.dynamic);g.bufferSubData(g.ARRAY_BUFFER,0,field.mesh);
@@ -156,8 +235,15 @@ export class ElasticSurface {
       this.pixelSource=sprite;this.pixelFrame=sprite.poseFrame;
       this.srcPixels=sprite.getContext('2d').getImageData(0,0,sw,sh);
       this.cpuContext.putImageData(this.srcPixels,0,0);
-    }else if(this.dirty){
-      this.cpuContext.putImageData(this.srcPixels,0,0,...this.dirty);
+    }else{
+      if(sprite.eyes)for(const {x,y,pixels} of sprite.eyes){
+        const stride=pixels.width*4;
+        for(let row=0;row<pixels.height;row++){
+          this.srcPixels.data.set(pixels.data.subarray(row*stride,(row+1)*stride),((y+row)*sw+x)*4);
+        }
+        this.cpuContext.putImageData(pixels,x,y);
+      }
+      if(this.dirty)this.cpuContext.putImageData(this.srcPixels,0,0,...this.dirty);
     }
     this.dirty=null;
     const out=this.cpuPixels.data,src=this.srcPixels.data,{cols,rows,mesh}=field,stride=(cols+1)*5;
@@ -248,7 +334,7 @@ export class CatRoom {
   }
   prepareGlance(){
     if(this.preparing)return this.preparing;
-    const {coat,poseCache:cache}=this,{width,height}=this.sprites.body;
+    const {coat,poseCache:cache,rest}=this,{width,height}=this.sprites.body;
     this.preparing=new Promise(resolve=>{
       let worker;
       const stop=()=>{worker?.terminate();worker=null;};
@@ -259,7 +345,7 @@ export class CatRoom {
         let frame=1;
         const build=()=>{
           if(cache!==this.poseCache){resolve();return;}
-          if(!cache.has(frame))cache.set(frame,prepareHead(this.glances[coat.shape],coat,frame,width,height,false));
+          if(!cache.has(frame))cache.set(frame,prepareHead(this.glances[coat.shape],coat,frame,width,height,false,rest));
           if(++frame<=20)window.requestIdleCallback(build,{timeout:100});
           else resolve();
         };
@@ -267,20 +353,21 @@ export class CatRoom {
       };
       if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined'){fallback();return;}
       try{
-        worker=new Worker(new URL('./pose-worker.js',import.meta.url),{type:'module'});
+        worker=new Worker(new URL('./pose-worker.js?v=2',import.meta.url),{type:'module'});
         worker.onerror=fallback;
         worker.onmessage=({data})=>{
           if(data.fallback){fallback();return;}
           cache.set(data.frame,data.pixels);
           if(data.frame===20){stop();resolve();}
         };
-        worker.postMessage({coat,width,height});
+        worker.postMessage({coat,width,height,rest});
       }catch{fallback();}
     });
     return this.preparing;
   }
   select(coat){
     this.coat=coat;this.tail.reset(coat.id==='silver'?-1:1);this.field.reset();this.hand.reset();this.glance=new Glance();
+    this.gaze=new Gaze();this.eyeRig=null;
     this.idle.reset();
     this.cancelPreparation?.();this.preparing=null;
     if(!this.cache.has(coat.id)){
@@ -291,13 +378,9 @@ export class CatRoom {
     this.fibers=this.hair?(this.sprites.fibers??=new GuardHairs(this.sprites.body,coat.shape===1)):null;
     this.poseCache=new Map();this.turnSprite=null;this.activeHead=null;this.state.load=0;
     this.restAlpha=hitMask(this.sprites.body);
-    if(!this.sprites.shadow){
-      const mask=surface(480,Math.round(480*this.sprites.body.height/this.sprites.body.width));
-      const g=mask.getContext('2d');
-      g.filter='blur(4px) brightness(0)';
-      g.drawImage(this.sprites.body,12,12,mask.width-24,mask.height-24);
-      this.sprites.shadow=mask;
-    }
+    const base=this.sprites.body;
+    this.rest=base.getContext('2d').getImageData(0,0,Math.ceil(base.width*.57),base.height);
+    this.sprites.shadow??=new CushionShadow(base);
     this.prepareGlance();
     this.ribbon=new TailRibbon(this.sprites.tail,coat.shape,this.sprites.body);
   }
@@ -309,8 +392,13 @@ export class CatRoom {
     }
     // An immediate greeting can arrive before the full-size sheet has decoded.
     if(!this.poseCache.has(frame))this.poseCache.set(frame,prepareHead(
-      this.glances[this.coat.shape],this.coat,frame,base.width,base.height,false));
+      this.glances[this.coat.shape],this.coat,frame,base.width,base.height,false,this.rest));
     const pixels=this.poseCache.get(frame);
+    this.turnSprite.eyes=null;
+    if(frame===20){
+      if(this.eyeRig?.source!==pixels)this.eyeRig=new EyeRig(pixels,this.coat.shape,base.width);
+      this.turnSprite.eyes=this.eyeRig.draw(this.gaze,this.glance.value,this.night);
+    }
     if(!this.elastic.gl||this.elastic.lost){
       if(!this.turnSprite.composed){
         this.turnCtx=this.turnSprite.getContext('2d',{willReadFrequently:true});
@@ -321,6 +409,7 @@ export class CatRoom {
         this.turnSprite.composed=pixels;
         this.elastic.pixelSource=null;
       }
+      if(this.turnSprite.eyes)for(const {x,y,pixels} of this.turnSprite.eyes)this.turnCtx.putImageData(pixels,x,y);
     }
     this.turnSprite.poseFrame=frame;
     this.activeHead=this.turnSprite.headPixels=pixels;
@@ -336,11 +425,11 @@ export class CatRoom {
     this.body={x:width*.39-bw/2,y:height*.55-bh/2,w:bw,h:bh};
     this.bodyPixels=fitPixels(bw,bh,this.dpr,4_000_000);
     this.root={x:this.body.x+bw*tailSocket.x,y:this.body.y+bh*tailSocket.y};
-    this.field.reset();this.hand.reset();
+    this.field.clearContact();this.hand.reset();
   }
   hit(x,y){
     const b=this.body;if(!b||!this.restAlpha)return null;
-    const u=(x-b.x)/b.w,v=(y-b.y)/b.h;
+    const {u,v}=this.field.surfacePoint((x-b.x)/b.w,(y-b.y)/b.h);
     if(u>=0&&u<=1&&v>=0&&v<=1){
       const head=this.activeHead,px=u*this.sprites.body.width;
       const onHead=head&&px<head.width,mask=onHead?head:this.restAlpha;
@@ -372,25 +461,31 @@ export class CatRoom {
     const busy=input||preview||reaction||this.glance.value>0||this.tail.held||this.tail.releasing;
     this.idle.step(dt,busy,reduced);
     this.field.step(dt,contact?hand.pads(b):null,this.state.load,{x:hand.vx,y:hand.vy},b.h/b.w,this.hair,reduced);
-    this.field.poseEar(this.coat.shape,this.idle.side,this.idle.ear,b.h/b.w);
     const target=input?.zone==='tail'?{x:(hand.x-this.root.x)/b.w,y:(hand.y-this.root.y)/b.w,t:input.t}:null;
     this.tail.step(dt,time,target,reduced,this.idle);
     this.night=follow(this.night,night?1:0,dt,3.5);
     const look=this.glance.step(time,reaction?(reactionId??reaction):null,reduced,reaction==='tail');
+    this.gaze.step(dt,this.glance,time-this.glance.start,reaction,input,b,reduced);
+    const ear=this.gaze.ear;
+    this.field.poseEar(this.coat.shape,ear?(reaction==='tail'?1:0):this.idle.side,ear||this.idle.ear,b.h/b.w);
+    const pose=look*20;
+    this.field.poseHead(this.gaze,b.h/b.w,this.coat.shape,pose,dt,reduced);
     const cue=REACTIONS[reaction];
     const syllable=cue?.jawDuration?clamp((time-this.glance.start-cue.voiceAt)/cue.jawDuration):0;
     this.state.jaw=syllable>0&&syllable<1?Math.sin(Math.PI*syllable)**2*(reduced?.5:1):0;
-    const body=this.pose(Math.round(look*20));
+    const body=this.pose(Math.round(pose));
     g.setTransform(this.dpr,0,0,this.dpr,0,0);g.clearRect(0,0,w,h);
     const cover=Math.max(w/this.room.width,h/this.room.height);
     g.drawImage(this.room,(w-this.room.width*cover)/2,(h-this.room.height*cover)/2,this.room.width*cover,this.room.height*cover);
-    const shadow=this.sprites.shadow,padX=12*b.w/(shadow.width-24),padY=12*b.h/(shadow.height-24);
-    g.save();g.globalAlpha=.21;
-    g.drawImage(shadow,b.x-padX+b.w*.005,b.y-padY+b.w*.013,b.w+2*padX,b.h+2*padY);g.restore();
-    this.ribbon.draw(g,this.tail.nodes,this.root,b.w,this.dpr,this.tail.gripPosition,hand.curl);
+    // Older cached coats can still render strands in the separate hair pass below.
+    const sharedLayer=this.elastic.gl&&!this.elastic.lost&&!this.field.hairBounds
+      && typeof this.fibers?.restingLayer==='function';
+    this.state.fibers=sharedLayer?this.fibers:null;
     const rendered=this.elastic.draw(body,this.state,time,reduced,this.bodyPixels);
+    this.sprites.shadow.draw(g,this.sprites.body,rendered,b,this.field,body.poseFrame??0);
+    this.ribbon.draw(g,this.tail.nodes,this.root,b.w,this.dpr,this.tail.gripPosition,hand.curl);
     g.drawImage(rendered,b.x,b.y,b.w,b.h);
-    if(this.fibers&&!this.hairGPU?.draw(this.fibers,this.field,this.bodyPixels,g,b,time,reduced)){
+    if(this.fibers&&!this.state.fibers&&!this.hairGPU?.draw(this.fibers,this.field,this.bodyPixels,g,b,time,reduced)){
       this.fibers.draw(g,b,this.field,time,reduced);
     }
     this.ribbon.drawRoot(g);

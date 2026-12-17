@@ -1,7 +1,7 @@
 import {COATS,Companion,clamp,resolveCoat} from './model.js';
-import {CatRoom} from './renderer.js';
+import {CatRoom} from './renderer.js?v=2';
 import {CatAudio} from './audio.js';
-import {armChoice} from './contact.js';
+import {armChoice} from './contact.js?v=2';
 const $=id=>document.getElementById(id);
 const storageKey='cat-at-leisure-v1';
 let saved={};try{saved=JSON.parse(localStorage.getItem(storageKey))||{};}catch{}
@@ -295,7 +295,8 @@ async function init(){
     ready=true;showArmChoice();$('loading').classList.add('done');$('scene-caption').innerHTML='<span></span>把手放上来，慢慢顺着背摸。';
   }catch(err){console.error(err);$('loading').classList.add('done');$('error').hidden=false;}
 }
-$('retry').addEventListener('click',init);
+// Reload the module graph too. Repeating init() keeps the failed imports alive.
+$('retry').addEventListener('click',()=>location.reload());
 new ResizeObserver(layout).observe(scene);
 window.addEventListener('resize',layout);
 window.addEventListener('pagehide',()=>{clearTimeout(saving);try{localStorage.setItem(storageKey,JSON.stringify({...prefs,total:model.total}));}catch{}});

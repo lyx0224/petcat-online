@@ -17,12 +17,12 @@
 ```sh
 git clone https://github.com/lyx0224/petcat-online.git
 cd petcat-online
-python3 -m http.server 4317 --bind 127.0.0.1 --directory dist
+python3 serve.py
 ```
 
 打开 [http://127.0.0.1:4317](http://127.0.0.1:4317/)。在终端按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。
 
-如果已经安装 npm，也可以在仓库根目录执行 `npm run dev`，它会启动同一个 Python 服务。请通过 HTTP 访问，直接双击 `index.html` 可能导致浏览器拦截脚本和素材。
+如果已经安装 npm，也可以在仓库根目录执行 `npm run dev`。本地服务会让浏览器每次打开页面时重新加载脚本和样式，图片仍可使用缓存。请通过 HTTP 访问，直接双击 `index.html` 可能导致浏览器拦截脚本和素材。
 
 ## 怎么玩
 
@@ -31,7 +31,7 @@ python3 -m http.server 4317 --bind 127.0.0.1 --directory dist
 | 顺毛和逆毛 | 从猫头沿背部滑向尾根，再慢慢滑回来，观察手指和手腕的变化 | 按住 <kbd>空格</kbd> |
 | 摸尾巴 | 刚摸到尾巴，猫会抬头看你，短短地叫一声。往回滑时尾尖会从指间露出来，松手后逐渐回卷 | 按住 <kbd>T</kbd> |
 | 换手臂 | 点击画面下方的「男生」或「女生」预览并切换 | 按 <kbd>H</kbd>，全屏也可用 |
-| 和猫打招呼 | 点击「喵呜」，猫会抬头回应 | 按 <kbd>M</kbd> |
+| 和猫打招呼 | 点击「喵呜」，等猫抬头与你对视、慢慢眨眼，再沿着猫背移动手指，看它的视线跟过来 | 按 <kbd>M</kbd> |
 
 用键盘时，先点击画面或按 <kbd>Tab</kbd> 将焦点移到猫咪小屋。想听到呼噜和喵叫，点击扬声器开启声音。刷新后如果浏览器暂停了声音，按画面提示点一下，猫咪还在抬头时就能听到这次的叫声。
 
@@ -66,6 +66,7 @@ npm test
 | 指腹压力、手腕和前臂动作、毛发回弹 | [contact.js](dist/contact.js) |
 | 毛丝方向、光泽和尾巴接缝 | [guard-hairs.js](dist/guard-hairs.js) · [tail-renderer.js](dist/tail-renderer.js) |
 | 场景合成、毛色与抬头动画 | [renderer.js](dist/renderer.js) · [coat.js](dist/coat.js) · [pose-worker.js](dist/pose-worker.js) |
+| 注视方向、眨眼、头颈和肩背联动 | [gaze.js](dist/gaze.js) · [neck.js](dist/neck.js) · [contact.js](dist/contact.js) |
 | 页面、输入、偏好和声音 | [index.html](dist/index.html) · [style.css](dist/style.css) · [app.js](dist/app.js) · [audio.js](dist/audio.js) |
 
 进一步阅读 [实现说明](docs/implementation-plan.md) 和 [自动化测试](tests/)。素材制作记录包括[猫咪与房间](docs/asset-prompts.json)、[表情](docs/expression-asset-prompt.txt)及[手势与回头动作](docs/interaction-asset-prompts.json)。

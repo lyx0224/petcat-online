@@ -1,4 +1,5 @@
 // Surface coordinates are UV. Distances and brush velocities use body widths.
+import {Neck} from './neck.js';
 import {clamp,follow,lerp} from './model.js';
 
 // Root and tip of the far and near pinnae in the three resting poses.
@@ -11,7 +12,7 @@ const ears=[
 
 export class CoatSurface {
   constructor(cols=82,rows=46){
-    this.cols=cols;this.rows=rows;
+    this.cols=cols;this.rows=rows;this.neck=new Neck();
     const count=(cols+1)*(rows+1);
     for(const key of ['depth','napX','napY','weight','touch','released'])this[key]=new Float32Array(count);
     // Screen displacement, directional shading, and two grooming directions per vertex.
@@ -21,13 +22,17 @@ export class CoatSurface {
     this.reset();
   }
   reset(){
+    this.neck.reset();this.clearContact();
+  }
+  clearContact(){
     for(const buffer of [this.depth,this.napX,this.napY,this.weight,this.touch,this.released,this.mesh])buffer.fill(0);
-    this.lastPads=null;this.active=false;this.earActive=false;this.hairBounds=null;
+    this.lastPads=null;this.active=false;this.earActive=false;this.headActive=false;this.hairBounds=null;
   }
   poseEar(shape,side,amount,aspect){
-    // Contact rewrites the grid each frame. At rest only clear the last ear pose.
+    // Start the pose layer on a clean contact grid, including at rest.
     const {cols,rows,mesh}=this;
-    if(this.earActive&&!this.active)mesh.fill(0);
+    if((this.earActive||this.headActive)&&!this.active)mesh.fill(0);
+    this.headActive=false;
     this.earActive=Math.abs(amount)>.001;
     if(!this.earActive)return;
     const [x0,y0,tx,ty,angle]=ears[shape][side];
@@ -52,6 +57,27 @@ export class CoatSurface {
       mesh[i+1]+=(rx*sin+ry*cos-ay*fold)/aspect;
       mesh[i+2]+=.085*bend*across/width;
     }
+  }
+  poseHead(gaze,aspect,shape,pose,dt=1/60,reduced=false){
+    const {neck}=this;
+    if(!pose&&!neck.load&&!neck.extension&&!neck.turn)return;
+    neck.step(dt,pose/20,gaze,reduced);
+    if(reduced)return;
+    neck.apply(this,gaze,aspect,shape,pose);
+  }
+  surfacePoint(u,v){
+    if(!this.headActive&&!this.earActive)return {u,v};
+    const {mesh,cols,rows}=this,stride=(cols+1)*5;
+    // Invert the local displacement before testing the head's alpha mask.
+    let a=u,b=v;
+    for(let pass=0;pass<4;pass++){
+      const gx=clamp(a)*cols,gy=clamp(b)*rows;
+      const x=Math.min(cols-1,Math.floor(gx)),y=Math.min(rows-1,Math.floor(gy));
+      const i=y*stride+x*5,fx=gx-x,fy=gy-y;
+      const sample=j=>lerp(lerp(mesh[j],mesh[j+5],fx),lerp(mesh[j+stride],mesh[j+stride+5],fx),fy);
+      a=u-sample(i);b=v-sample(i+1);
+    }
+    return {u:a,v:b};
   }
   step(dt,pads,pressure,velocity,aspect,hair=1,reduced=false){
     if(!pads&&!this.active)return;
@@ -164,7 +190,7 @@ export class CoatSurface {
     }
     this.hairBounds=right<left?null:{left:(left-1)/cols,right:(right+1)/cols,top:(top-1)/rows,bottom:(bottom+1)/rows};
     this.active=peak>.001;
-    if(!this.active)this.reset();
+    if(!this.active)this.clearContact();
   }
 }
 
@@ -289,11 +315,8 @@ export class Glance{
     }
     const age=time-this.start;
     if(event!=null){
-      const pause=reduced?0:alert?.03:.10,raise=reduced?.25:alert?.28:.48,settle=reduced?.28:alert?.35:.56;
-      if(age<pause)return this.value;
-      const first=Math.max(this.initial,.5);
-      if(age<pause+raise)this.value=lerp(this.initial,first,ease((age-pause)/raise));
-      else this.value=lerp(first,1,ease((age-pause-raise)/settle));
+      const pause=reduced?0:alert?.03:.10,raise=reduced?.53:alert?.56:.96;
+      this.value=lerp(this.initial,1,ease((age-pause)/raise));
     }else this.value=this.initial*(1-ease(age/(reduced?.32:.87)));
     return this.value;
   }

@@ -87,18 +87,25 @@ export class GuardHairs{
       g.stroke();
     }
   }
-  draw(ctx,body,field,time,reduced){
+  restingLayer(){
     const w=this.width,h=this.height;
     if(!this.g){
       this.paint(this.rest.getContext('2d'),{x:0,y:0,right:w,bottom:h},null);
       this.g=this.layer.getContext('2d');this.g.drawImage(this.rest,0,0);
     }
+    return this.rest;
+  }
+  draw(ctx,body,field,time,reduced){
+    const w=this.width,h=this.height;
+    this.restingLayer();
     if(this.dirty){
       const {x,y,right,bottom}=this.dirty,dw=right-x,dh=bottom-y;
       this.g.clearRect(x,y,dw,dh);this.g.drawImage(this.rest,x,y,dw,dh,x,y,dw,dh);this.dirty=null;
     }
-    if(field.active&&field.hairBounds){
-      const bounds=field.hairBounds,margin=w*.06;
+    if(field.headActive||field.hairBounds){
+      let bounds=field.hairBounds;
+      if(field.headActive)bounds={left:.32,right:Math.max(.70,bounds?.right??0),top:0,bottom:1};
+      const margin=w*.06;
       const x=Math.max(0,Math.floor(bounds.left*w-margin)),y=Math.max(0,Math.floor(bounds.top*h-margin));
       const right=Math.min(w,Math.ceil(bounds.right*w+margin)),bottom=Math.min(h,Math.ceil(bounds.bottom*h+margin));
       if(right>x&&bottom>y){
@@ -180,9 +187,9 @@ export class HairGPU{
     const gl=this.gl;
     if(gl.isContextLost())return false;
     const {width:w,height:h}=pixels;
-    // Resting hair moves with the breath as a layer. Avoid resubmitting the
-    // same thousands of curves every frame while the cat looks up or idles.
-    if(!field.hairBounds&&this.restSource===fur&&this.rest?.width===w&&this.rest?.height===h){
+    // Shoulder roots must follow the neck grid, even with the hand lifted.
+    const moving=!!(field.hairBounds||field.headActive);
+    if(!moving&&this.restSource===fur&&this.rest?.width===w&&this.rest?.height===h){
       fur.composite(ctx,this.rest,body,time,reduced);
       return true;
     }
@@ -200,17 +207,17 @@ export class HairGPU{
       this.grid=new Float32Array(gw*gh*4);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,gw,gh,0,gl.RGBA,gl.FLOAT,this.grid);
     }
-    if(field.hairBounds||this.wasActive){
+    if(moving||this.wasActive){
       const m=field.mesh;
       for(let i=0,j=0;i<m.length;i+=5,j+=4){
         this.grid[j]=m[i];this.grid[j+1]=m[i+1];this.grid[j+2]=m[i+3];this.grid[j+3]=m[i+4];
       }
       gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gw,gh,gl.RGBA,gl.FLOAT,this.grid);
     }
-    this.wasActive=!!field.hairBounds;
+    this.wasActive=moving;
     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform2f(this.size,fur.width,fur.height);gl.uniform2f(this.display,w,h);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,10,this.count);
-    if(!field.hairBounds){
+    if(!moving){
       this.rest=canvas(w,h);this.rest.getContext('2d').drawImage(this.canvas,0,0);
       this.restSource=fur;
     }
